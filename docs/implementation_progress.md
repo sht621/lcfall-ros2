@@ -162,3 +162,34 @@
 - install-hailort/prepare-pose-modelを新hailo-runtime-tools.shへ移し、両DockerfileのSDK/driverソース工程後（EdgeRMはdriver構築後）でCOPY/sourceする。分離時はbuild-tools.sh変更により前段キャッシュが一度無効になるが、その後の新ファイルだけの変更では前段を維持できる配置。通常版の後段driver/app colconは再実行対象。実キャッシュ利用は未確認。
 - HailoRT/ホストdriver 4.23.0、HEF URL/版/SHA、pip no-deps/no-index・NumPy保持は維持。ROSノード・msg/srv・設計v2.6は未変更。README、環境準備文書、配布物案内、.env.exampleの参照を更新し、docs/hailort_deb_review.mdへ確認根拠と省略の影響を記録。
 - MacでのDocker/ARM64ビルド、テスト、lint、構文チェック、CLI/Python拡張実行、ROS実行、Pi操作、コミット・Pushは未実施。静的差分確認後に停止する。
+
+## 通常ROS 2分散GPUサーバの追加（2026-12-07）
+
+- ユーザー添付の分散パイプライン仕様に従い、feature/distributed-pipelineで実装。開始時はクリーンなローカルoc-demo。リモートの開発／ベースブランチが同一b0d123dであることを確認して開発ブランチを取得・切替。ブランチ全体のマージなし。
+- fall_detection_serverに暫定ゼロ前処理、既存モデル推論、launch/config/パッケージ構成を追加。fall_detection_msgsへPreprocessedFrame/FallDetectionResultとCMake登録を追加。既存msg/srv、fall_detection_edge、エッジDocker/Compose、設計v2.6は未変更。
+- 流用元はリモートoc-demo d410fb1。PoseC3D設定、PointNet++＋GRU、融合MLP、Heatmap、正規化、リングバッファ、補助判定を維持。import/設定パス・元画像640×480・QoS明示・fatalなロード失敗処理へ変更。モデル確率model=ログを維持。既存stride規則により初回50件目、以後10件ごと。
+- Dockerfile.server/compose.server.yaml/server_entrypoint.shを追加。CUDA12.8.1/Ubuntu24.04、Jazzy Base、venv Python3.12、torch2.11.0/torchvision0.26.0 cu128、MMAction2 1.2.0/MMEngine0.10.7/MMCV2.1.0、NumPy1.26.4、OpenCV contrib Headless4.9.0.80。チェックポイントはread-only bind。サーバと共通msgのみvenvからcolconビルドする記述。
+- MMCV公式cu128/torch2.11 wheel索引はHTTP404。適合wheel優先・なければ同版sdistを通常ビルドする記述。ソース・制約パッチなし。新しいPyTorch/CUDA/Pythonとのビルド／実行互換性は未確認。失敗時は原因と対応案を報告する。
+- ローカル3 checkpointの存在だけ確認。ロード・形状適合・ゼロ入力推論・CUDA・Topic通信・10Hzは未確認。READMEに許可後の標準CLI手順と制約を追記。研究用環境は参照のみ。ブランチ切替で残った既存の非追跡docker/compose.video-devices.yamlには触れない。
+- ソース／設定／差分の閲覧による静的確認のみ。ビルド・テスト・lint・構文チェック・ROS実行・コンテナ起動・GPU/Pi実機操作・コミット・Pushは未実施。対象環境と既存の稼働状況を確認し、ユーザー許可後に検証する。
+
+## GPUサーバ単体のDockerイメージ構築（2026-12-07）
+
+- ユーザーの明示許可によりworker-3（x86_64）のDockerコンテナ／イメージ／資源を読み取り確認後、`docker compose -f compose.server.yaml --progress plain build server`を実施。開始時は3コンテナ稼働、空き約372GB・利用可能メモリ約24GiB。新規タグは既存研究イメージと重複なし。GPUデバイスを利用せず、MAX_JOBS=2でビルド。
+- ビルド終了コード0。`fall-detection-server:jazzy-cu128`、image ID `sha256:228315e83a6bb299c9f87af343d5ea8fd12e784cd56871a23f4fae722736399c`、linux/amd64、inspect Size=9608945170 bytes。torch2.11.0+cu128／torchvision0.26.0+cu128、MMEngine0.10.7、MMAction2 1.2.0の導入完了。MMCV2.1.0は公式sdistからCUDA ops付きでwheel構築・導入完了（当該RUN約970秒）。共通msg／serverのcolconビルドも2 packages finished。
+- 未解決：pipがcolcon-core0.21.3のsetuptools<80要求と指定80.9.0の不整合を報告。Headless4.9.0.80と同時にMMEngineの依存でopencv-python4.11.0.86が追加された。ビルド成功と依存整合／実行互換は別。対応案はsetuptoolsをcolcon要求範囲へ合わせること、Headlessを先行導入してMMEngine同版の公式sdistを通常ビルドしcv2検出を利用すること。今回は設定版・モデル・ライブラリソースを変更せず、再ビルドしていない。
+- ビルド前のnvidia-smiはNVML driver/library mismatchで失敗。/proc側595.99.02、NVML側595.112。GPU使用率は未確認。ドライバ変更・再起動は実施せず、GPU実行検証前に別途整合の確認・対応が必要。
+- 終了後、既存3コンテナは同じStartedAt・同じimageでrunning、RestartCount=0。研究タグも同一image ID。空き約352GB・利用可能メモリ約25GiB。既存コンテナの停止／変更、Pi操作、サーバコンテナ起動、依存import／CUDA演算／モデル推論検証、コミット／Pushは未実施。
+- ビルドログ：`/tmp/lcfall-server-build-aiYX5i.log`（ホスト一時領域）。今回のリポジトリ追記は本履歴のみ。
+
+## Docker依存修正・再ビルドとホストGPUドライバの読み取り調査（2026-12-07）
+
+- ユーザー許可に基づきDockerfile.serverを修正。setuptoolsを79.0.1（colcon-core0.21.3の<80要求に適合）へ固定。Headless OpenCVを別RUNで先行導入し、MMEngine0.10.7は公式Gitタグv0.10.7のソースアーカイブからビルド。ライブラリのコード／依存metadataは改変なし。compose.server.yaml、モデル、エッジ処理は未変更。
+- 初回は公式PyPI sdistからMMEngineを構築したが、配布物にrequirements/runtime.txtがなく、再構築で依存宣言が欠落すると判明。今回開始したビルドクライアントだけをSIGINTで停止（終了130）し、同版の公式Gitアーカイブへ変更。requirementsを含む正規のソース一式で必要依存が宣言・導入されることを確認。
+- 最終再ビルドは終了0。MMEngine、CUDA ops付きMMCV2.1.0、ROS 2の2パッケージとも成功。イメージfall-detection-server:jazzy-cu128、ID sha256:e86fdd33fe6a652c12efab58d12c224dc0d1c96c241f08684ad50000b68bdd5f、linux/amd64、inspect Size=9573774711 bytes。
+- 新規の一時コンテナだけをruntime=runc／network=none／NVIDIA_VISIBLE_DEVICES=void／ホストマウントなしで起動し、ROS/workspace/venvを読んでpip checkとOpenCVを確認。終了後--rmで削除。Python=/opt/venv/bin/python、setuptools79.0.1、colcon-core0.21.3、NumPy1.26.4。MMEngine0.10.7のimport成功。OpenCV配布はopencv-contrib-python-headless4.9.0.80の1種類、cv2=4.9.0、GUI=NONE。重複なし。
+- pip check終了1。唯一の指摘は「mmaction2 1.2.0 requires opencv-contrib-python, which is not installed.」。HeadlessとGUI版の別配布名により、MMAction2上流の無条件依存宣言が満たされない。setuptools不整合は解消。指摘を隠すmetadata改変やGUI版再追加は行わず、未解決として報告。GPUモデル推論・ROSノード起動は今回未実施。
+- ドライバ調査はホストの読み取りのみ。最終起動2026-11-18 16:27:35 JST、稼働カーネル7.0.0-43-generic。ロード済みNVIDIAモジュール595.99.02、ディスク上の-43/-44用モジュール・主要ドライバパッケージ・NVML/libcudaは595.112.07（APT版595.112.07-0ubuntu0.24.04.1）。DKMSは両カーネルでinstalled。initrdは12月5日更新済み。
+- /var/log/apt/history.logで2026-12-05 06:08:25〜06:09:15 JSTのunattended-upgradeにより595.99.02→595.112.07更新を確認。dpkg.log・unattended-upgradesログも照合。カーネルログは旧モジュールと新クライアントのAPI mismatchを記録。更新後に未再起動のため旧モジュールが残ることが原因と判断。再起動で整合する可能性は高いが、実施しておらず解消は未確認。reboot-requiredは存在（kernel7.0.0-44/linux-base）。再起動・再インストール・モジュール再読込・ドライバ設定変更は未実施。
+- 終了後の既存3コンテナはStartedAt・image ID不変、running、RestartCount=0。研究タグのimage IDも不変。空き約341GB。研究用環境／他のコンテナの変更、Pi操作、コミット／Pushなし。READMEと本履歴に結果を反映。
+- ログ（一時領域）：初回中断/tmp/lcfall-server-rebuild-QN6Xgr.log、最終成功/tmp/lcfall-server-rebuild-aHNda7.log、依存確認/tmp/lcfall-server-dependencies-ETSVeI.log。

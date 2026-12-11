@@ -1,0 +1,9 @@
+services:
+  app:
+    devices:
+      - "/dev/video1:/dev/video1"
+      - "/dev/video3:/dev/video3"
+      - "/dev/video5:/dev/video5"
+      - "/dev/video6:/dev/video6"
+      - "/dev/video7:/dev/video7"
+      - "/dev/video8:/dev/video8"

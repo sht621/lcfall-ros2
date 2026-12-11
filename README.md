@@ -2,7 +2,7 @@
 
 通常ROS 2 Jazzy版とEdgeRM対応Jazzy版で、同じRGB–LiDARパイプラインを使用します。対象はRaspberry Pi 5 / Hailo-8 / RealSense D455 RGB / Livox MID-360です。ユーザー確認済みのホストはDebian 13 ARM64、PCIeドライバ・FWは4.23.0。コンテナはUbuntu 24.04 ARM64 / Python 3.12です。正本の[設計v2.6](docs/edge_pipeline_design_v2.6.md)は変更していません。
 
-**今回行ったのはソース・設定の修正と閲覧による差分確認のみです。ビルド・テスト・lint・構文チェック・ROS/Docker実行・実機検証は未実施です。以下の操作は、ユーザーがPi段階を開始して明示的に許可した後にのみ行います。**
+**今回行ったのはソース・設定の修正と閲覧による差分確認のみです。ビルド・テスト・lint・構文チェック・ROS/Docker実行・実機検証は未実施です。以下の操作は、対象のGPUサーバ／Piと既存の稼働状況を確認し、ユーザーの実行許可を得た後にのみ行います。**
 
 ## 2種類のDocker環境
 
@@ -194,3 +194,155 @@ docker compose logs -f edge-edgerm
 - 全系持続10Hz、CPU・メモリ・温度・同期率・遅延・欠落。Hailo単体のFPSから達成を判断しません。
 
 コミットとsubmoduleは固定しますが、apt/pipや上流CMakeが取得する推移依存まで固定したhermetic buildではありません。ビルド可能・ハードウェア互換・動作済みとは主張しません。過去の[Pi引継ぎ](docs/pi_validation_handoff.md)と[設計対照](docs/design_to_code_review.md)の旧バインディング/単一Docker切替の記述は履歴です。今回の配備方法はこのREADMEと現在のDocker/Composeを参照してください。[実装進捗](docs/implementation_progress.md)にも今回の差分と未検証事項を記録しています。
+
+## 通常ROS 2による分散GPUサーバ（実装済み・動作未検証）
+
+`feature/distributed-pipeline`では、既存のエッジ処理に変更を加えず、
+`fall_detection_server`を追加しています。この節のサーバ通信は通常ROS 2のTopic経由です。
+前節までのEdgeRM構成とは起動方法が異なります。
+
+```text
+Pi: frame_publisher_node → /synchronized_frame
+GPU: preprocess_node → /preprocessed/frame → inference_node → /fall_detection/result
+```
+
+`preprocess_node`は受信1件につき1件、`pose.header`を保持し、骨格51要素と点群768要素の
+ゼロ配列を配信します。人物選択・座標正規化・点群抽出／サンプリングは行いません。
+**実人物の転倒検知として結果を使用しないでください。**
+3つの通信経路はReliable / Keep Last / Depth 10 / Volatileです。
+
+推論コードの流用元は`oc-demo`の`d410fb145aa5de0b0cf9c46b05a7177147097071`です。
+PoseC3D、PointNet++＋GRU、融合MLP、Heatmap生成、点群の窓全体の正規化、
+リングバッファ、骨格／LiDARの補助判定を移植しています。モデル構造と推論アルゴリズムは維持し、
+パッケージ／メッセージのimport、ament共有ディレクトリからの設定解決、元画像サイズ640×480、
+QoSの明示指定、モデル読み込み失敗の停止処理を適用しました。
+モデルのimport失敗は元の例外も保持します。ダミー推論は削除しました。
+片方のノードが終了した場合、Launchはもう片方も停止します。
+
+窓長48、stride 10、Heatmap 64×64、COCO17、点群256、閾値0.5です。
+既存の`total_frames % stride == 0`を維持しているため、初回推論は50件目、以後10件ごとです。
+到着順で蓄積する既存処理を維持し、タイムスタンプによる並べ替えは追加していません。
+ログの`model=`が学習済みモデルの転倒確率、`posture=`と`lidar_posture=`が補助判定、
+`confidence=`が既存ルールで統合した配信値です。Headerは窓の最新入力のものです。
+
+### サーバの依存環境
+
+[Dockerfile.server](Dockerfile.server)と[compose.server.yaml](compose.server.yaml)を使用します。
+研究用リポジトリのDockerfileを参考にしましたが、研究環境は変更していません。
+
+| 項目 | 構成 |
+|---|---|
+| OS / CUDA | linux/amd64、`nvidia/cuda:12.8.1-devel-ubuntu24.04` |
+| ROS / Python | Jazzy ROS Base、Python 3.12、`/opt/venv --system-site-packages` |
+| PyTorch / TorchVision | 2.11.0 / 0.26.0、公式cu128 index |
+| MMAction2 / MMEngine / MMCV | 1.2.0 / 0.10.7 / 2.1.0 |
+| NumPy / OpenCV | 1.26.4 / opencv-contrib-python-headless 4.9.0.80 |
+| setuptools | 79.0.1（colcon-coreの要求`<80`に適合） |
+| その他 | einops、matplotlib、scipy、Pillow、decordおよび上記の依存パッケージ |
+| DDS / 配備 | rmw_fastrtps_cpp、host network、NVIDIA Container Toolkit |
+
+matplotlibはMMAction2のimport依存として導入し、可視化ノードは追加しません。
+RealSense、Livox、HailoRT、MMPose、RTMDet、ViTPose用環境は導入しません。
+Headless版を先に導入してから、MMEngine 0.10.7を公式Gitタグ`v0.10.7`の
+ソースアーカイブからビルドします。上流のcv2検出処理によりGUI版の追加を避けます。
+PyPIの同版sdistは`requirements/runtime.txt`を欠き、再構築時に依存宣言が欠落するため使いません。
+MMAction2は上流が宣言するOpenCV contribのHeadless版を先に入れ、必要な依存を明示して
+`--no-deps`で導入します（pip上の`opencv-contrib-python`依存名はHeadless版と別名です）。
+これはライブラリのソース／バージョン制約の書き換えを行うものではありません。
+[上流のMMCV手順](https://mmcv.readthedocs.io/en/2.x/get_started/build.html)も、
+MMCVより前にHeadless版を導入する方法を案内しています。
+
+MMCVは公式wheel索引を優先し、適合wheelがなければ同じ2.1.0の公式sdistからCUDA opsを
+ビルドします。調査時点で`cu128/torch2.11/index.html`はHTTP 404でした。
+2026-12-07、PyTorch 2.11 / CUDA 12.8 / Python 3.12でMMCV 2.1.0のCUDA ops付き
+ソースビルドとROS 2の2パッケージのビルドに成功しました。GPUでの実行互換性は未検証です。
+失敗時はビルドログを確認し、ソース改変、制約の緩和、mmcv-liteへの置換は行わず対応案を相談します。
+ビルド引数`TORCH_CUDA_ARCH_LIST`は初期値`8.0;8.6;8.9;9.0+PTX`です。
+対象GPUに合わせて確認してください。`MAX_JOBS`初期値は2です。
+
+サーバイメージは`fall_detection_msgs`と`fall_detection_server`だけをビルドします。
+colcon自体を`/opt/venv/bin/python`で呼び、生成されるPythonノードの実行にも同じvenvを使用します。
+起動時は`server_entrypoint.sh`がROS・ビルド済みワークスペース・venvを読み込みます。
+
+### 許可取得後のビルド・段階的確認手順（GPU実行は未実施）
+
+2026-12-07の修正後イメージでは、GPUなし・ネットワークなし・ホストマウントなしの
+一時コンテナで依存確認を実施しました。setuptools 79.0.1、MMEngine 0.10.7のimport、
+OpenCVがHeadless版1種類だけであること、`cv2`の`GUI: NONE`を確認しています。
+`pip check`の終了コードは1で、指摘は次の1件だけです。
+
+```text
+mmaction2 1.2.0 requires opencv-contrib-python, which is not installed.
+```
+
+MMAction2の依存宣言がHeadless版の配布名を認識しないことによる未解決事項です。
+GUI版を追加せず、ソース／依存metadataの改変も行っていません。`pip check`合格とは扱いません。
+ホストでは最終起動（2026-11-18 16:27 JST）後の12月5日の自動更新で、
+ディスク上のNVIDIAモジュールとNVMLが595.112.07になった一方、ロード中は595.99.02でした。
+両カーネル7.0.0-43／44に新モジュールが導入済みで、再起動で整合する可能性は高いものの未確認です。
+ホスト再起動・ドライバ操作・GPU実行は行っていません。
+
+対象ホストと稼働中のコンテナ／センサ利用を確認し、実行許可を得てから行います。
+GPUサーバにはDocker / Compose、NVIDIAドライバ／Container Toolkit、チェックポイント3ファイルが必要です。
+`data/checkpoints/{camera,lidar,fusion}/best_model.pth`は存在確認のみ実施しました。
+チェックポイントの中身、モデルとの適合、GPUロードは未確認です。
+重みはイメージにCOPYせず、`/data/checkpoints`に読み取り専用でマウントします。
+ファイル不足時は推論ノードが不足パスを列挙して停止します。
+
+1. GPUサーバでイメージをビルドします。
+
+   ```bash
+   docker compose -f compose.server.yaml build server
+   ```
+
+2. ROS・依存パッケージのimportとCUDA実演算を確認します。
+   これらは実行手順であり、今回の確認結果ではありません。
+
+   ```bash
+   docker compose -f compose.server.yaml run --rm server ros2 pkg prefix fall_detection_server
+   docker compose -f compose.server.yaml run --rm server python -c 'import sys, torch, torchvision, mmcv, mmengine, mmaction, cv2; from mmcv.ops import nms; from fall_detection_server.models.fusion_model import CameraLiDARFusionModel, HAS_MMACTION; from fall_detection_server.utils.heatmap_generation import HAS_MMACTION_TRANSFORMS; print(sys.executable, torch.__version__, torchvision.__version__, mmcv.__version__, mmengine.__version__, mmaction.__version__, cv2.__version__); assert HAS_MMACTION and HAS_MMACTION_TRANSFORMS; assert torch.cuda.is_available(); x=torch.ones((64,64),device="cuda"); y=x@x; torch.cuda.synchronize(); print(y[0,0].item(), y.device)'
+   ```
+
+   `sys.executable`が`/opt/venv`配下、演算結果が64.0、deviceがCUDAであることを確認します。
+   Heatmap変換のimportが失敗した場合も、その原因を確認してから進めます。
+
+3. サーバの2ノードを起動します。モデルロード成功ログと使用deviceを確認します。
+
+   ```bash
+   ROS_DOMAIN_ID=0 docker compose -f compose.server.yaml up --build server
+   ```
+
+   ワークスペースを直接利用する場合の起動コマンドは以下です。
+
+   ```bash
+   ros2 launch fall_detection_server server.launch.py
+   ```
+
+4. Piでは従来どおりの構成を使い、ブリッジを無効にして起動します。
+   既存のUSB・ドライバ設定は事前に必要です。両ホストの`ROS_DOMAIN_ID`を一致させます。
+
+   ```bash
+   ROS_DOMAIN_ID=0 ENABLE_BRIDGE=false docker compose up edge
+   ```
+
+5. 別端末から標準CLIでTopic・QoS・入力寸法・Header・レートを確認します。
+   `docker compose exec`は起動時の環境変数を継承しないため、entrypointで環境を読み込みます。
+
+   ```bash
+   docker compose -f compose.server.yaml exec server /server_entrypoint.sh ros2 node list
+   docker compose -f compose.server.yaml exec server /server_entrypoint.sh ros2 topic info /synchronized_frame --verbose
+   docker compose -f compose.server.yaml exec server /server_entrypoint.sh ros2 topic info /preprocessed/frame --verbose
+   docker compose -f compose.server.yaml exec server /server_entrypoint.sh ros2 topic info /fall_detection/result --verbose
+   docker compose -f compose.server.yaml exec server /server_entrypoint.sh ros2 topic echo /synchronized_frame --once --field pose.header
+   docker compose -f compose.server.yaml exec server /server_entrypoint.sh ros2 topic echo /preprocessed/frame --once
+   docker compose -f compose.server.yaml exec server /server_entrypoint.sh ros2 topic hz /synchronized_frame
+   docker compose -f compose.server.yaml exec server /server_entrypoint.sh ros2 topic hz /preprocessed/frame
+   docker compose -f compose.server.yaml exec server /server_entrypoint.sh ros2 topic echo /fall_detection/result
+   docker compose -f compose.server.yaml exec server /server_entrypoint.sh ros2 topic hz /fall_detection/result
+   ```
+
+   `hz`や連続`echo`はCtrl+Cで終了します。Headerは対応する同一入力のstampで比較します。
+   50件目以降に`model=`を含む推論ログと結果配信が現れることを確認します。
+   10Hz入力・約1Hz判定更新は目標であり、達成は未確認です。
+   ゼロ入力でHeatmap生成・正規化・学習済みモデルのGPU推論が失敗する場合は、例外を記録し、
+   モデルや前処理アルゴリズムを変更せず原因を報告します。

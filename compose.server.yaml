@@ -1,0 +1,32 @@
+services:
+  server:
+    platform: linux/amd64
+    image: fall-detection-server:jazzy-cu128
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+      args:
+        TORCH_CUDA_ARCH_LIST: ${TORCH_CUDA_ARCH_LIST:-8.0;8.6;8.9;9.0+PTX}
+        MAX_JOBS: ${MAX_JOBS:-2}
+    network_mode: host
+    init: true
+    shm_size: 1gb
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: '0'
+      RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+    volumes:
+      - type: bind
+        source: ./data/checkpoints
+        target: /data/checkpoints
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["ros2", "launch", "fall_detection_server", "server.launch.py"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

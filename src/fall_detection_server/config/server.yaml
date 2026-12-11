@@ -1,0 +1,10 @@
+inference_node:
+  ros__parameters:
+    inference_stride: 10
+    device: cuda:0
+    fall_decision_threshold: 0.5
+    image_width: 640
+    image_height: 480
+    camera_checkpoint_path: /data/checkpoints/camera/best_model.pth
+    lidar_checkpoint_path: /data/checkpoints/lidar/best_model.pth
+    fusion_checkpoint_path: /data/checkpoints/fusion/best_model.pth
