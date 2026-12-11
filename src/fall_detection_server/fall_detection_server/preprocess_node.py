@@ -1,4 +1,4 @@
-"""Temporary zero-input preprocessing for distributed transport validation."""
+"""Convert synchronized edge observations to classifier inputs."""
 
 import rclpy
 from rclpy.node import Node
@@ -6,29 +6,44 @@ from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPo
 
 from fall_detection_msgs.msg import PreprocessedFrame, SynchronizedFrame
 
+from .utils.frame_preprocessing import pointcloud_input, select_skeleton
+from .utils.tensor_utils import NUM_POINTS, POINT_DIMS
+
 
 class PreprocessNode(Node):
     def __init__(self):
         super().__init__('preprocess_node')
+        self._width = self.declare_parameter('image_width', 640).value
+        self._height = self.declare_parameter('image_height', 480).value
+        if self._width <= 0 or self._height <= 0:
+            raise ValueError('image_width and image_height must be positive')
         qos = QoSProfile(
             depth=10, history=HistoryPolicy.KEEP_LAST,
             reliability=ReliabilityPolicy.RELIABLE,
             durability=DurabilityPolicy.VOLATILE,
         )
         self._pub = self.create_publisher(PreprocessedFrame, '/preprocessed/frame', qos)
+        boundary_qos = qos
+        if self.declare_parameter('synchronized_frame_best_effort', False).value:
+            boundary_qos = QoSProfile(
+                depth=qos.depth, history=qos.history,
+                reliability=ReliabilityPolicy.BEST_EFFORT, durability=qos.durability,
+            )
         self._sub = self.create_subscription(
-            SynchronizedFrame, '/synchronized_frame', self._callback, qos,
-        )
-        self.get_logger().warning(
-            'TEMPORARY INPUT: publishing 51 skeleton zeros and 768 point-cloud zeros '
-            'per received frame. Results are not real-person fall detections.'
+            SynchronizedFrame, '/synchronized_frame', self._callback, boundary_qos,
         )
 
     def _callback(self, msg):
+        stamp = msg.pose.header.stamp
+        self.get_logger().debug(f'SynchronizedFrame received rgb_stamp_ns={stamp.sec * 10**9 + stamp.nanosec}')
         output = PreprocessedFrame()
         output.header = msg.pose.header
-        output.skeleton_2d = [0.0] * 51
-        output.pointcloud_frame = [0.0] * 768
+        output.skeleton_2d = select_skeleton(msg.pose.persons, self._width, self._height).tolist()
+        try:
+            output.pointcloud_frame = pointcloud_input(msg.points).tolist()
+        except (TypeError, ValueError) as exc:
+            self.get_logger().warning(f'Invalid PointCloud2 layout: {exc}', throttle_duration_sec=5.0)
+            output.pointcloud_frame = [0.0] * (NUM_POINTS * POINT_DIMS)
         self._pub.publish(output)
 
 

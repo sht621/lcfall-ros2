@@ -2,7 +2,7 @@
 
 通常ROS 2 Jazzy版とEdgeRM対応Jazzy版で、同じRGB–LiDARパイプラインを使用します。対象はRaspberry Pi 5 / Hailo-8 / RealSense D455 RGB / Livox MID-360です。ユーザー確認済みのホストはDebian 13 ARM64、PCIeドライバ・FWは4.23.0。コンテナはUbuntu 24.04 ARM64 / Python 3.12です。正本の[設計v2.6](docs/edge_pipeline_design_v2.6.md)は変更していません。
 
-**今回行ったのはソース・設定の修正と閲覧による差分確認のみです。ビルド・テスト・lint・構文チェック・ROS/Docker実行・実機検証は未実施です。以下の操作は、対象のGPUサーバ／Piと既存の稼働状況を確認し、ユーザーの実行許可を得た後にのみ行います。**
+Pi実機での確認状況は[実装履歴](docs/implementation_progress.md)を参照してください。GPU上での通常ROSによる非実機試験は[分散GPUサーバの節](#通常ros-2による分散gpuサーバ)に記載しています。
 
 ## 2種類のDocker環境
 
@@ -16,6 +16,8 @@ Composeは[compose.yaml](compose.yaml)の1ファイルです。`edge-edgerm`に�
 **2サービスは排他的に運用してください。同じHailo・D455・MID-360を同時に使用する構成ではありません。** 切替時は先に起動済みサービスを停止します。
 
 両環境ともROSは`/opt/ros/jazzy`、ワークスペースは`/opt/edge_ws`、installは`/opt/edge_ws/install`です。1回の運用につき、新規の専用イメージ1つ・コンテナ1つでドライバと自作ノードを動かします。GPUサーバやEdgeRMサービス基盤自体はこのComposeには含みません。
+
+実機用launchの`start_drivers:=true`（既定値）には、`realsense2_camera`と`livox_ros_driver2`がインストールされ、ROSのパッケージ検索で見つかることが配備条件です。通常ROS版のPiイメージは両ドライバを明示的なビルド対象とし、EdgeRM版も改変版ROS上のドライバ工程で両方を明示します。いずれも固定済みSDKとドライバのコミットを使用します。`start_hailo_pose:=true`（既定値）にはPi側の専用工程で導入するHailoRT、対応するHEFと実機が必要です。
 
 ## 共用する処理
 
@@ -45,7 +47,7 @@ MID-360 ──┘   ATS      └─ /sync/points ─ lidar_preprocess_node ─ /
 
 ## Pi段階の準備
 
-Composeは[Fast DDS設定](config/fastdds/edge.xml)を読み、参加者ごとの共有メモリ領域を16MiB、コンテナの`/dev/shm`上限を256MiBにします。Piで既定512KiBの領域が640×480 RGB8の1枚（921600バイト）より小さい状態では、ATSへの画像配送が欠落し全系が約5–7Hzへ低下しました。設定の比較結果は[実機検証記録](docs/pi_validation_2026-11-10.md)に記録します。QoSやATSのslop/queueを変更する設定ではありません。XMLはbind mountのため、反映はコンテナ再作成で行い、イメージ再ビルドは不要です。EdgeRM版での性能は未検証です。
+Composeは[Fast DDS設定](src/fall_detection_edge/deployment/fastdds.xml)を読み、参加者ごとの共有メモリ領域を16MiB、コンテナの`/dev/shm`上限を256MiBにします。Piで既定512KiBの領域が640×480 RGB8の1枚（921600バイト）より小さい状態では、ATSへの画像配送が欠落し全系が約5–7Hzへ低下しました。設定の比較結果は[実機検証記録](docs/pi_validation_2026-11-10.md)に記録します。QoSやATSのslop/queueを変更する設定ではありません。XMLはbind mountのため、反映はコンテナ再作成で行い、イメージ再ビルドは不要です。EdgeRM版での性能は未検証です。
 
 [.env.example](.env.example)をもとに`.env`を作り、以下を実機に合わせて設定します。既存`.env`がある場合は変数名を移行してください。従来の`*_REF`や`WITH_EDGERM`、`EDGE_ROS_BASE_IMAGE`は使用しません。
 
@@ -65,7 +67,7 @@ HailoRTは両Dockerfileから共通処理で**4.23.0固定**のruntime debとcp3
 - [HailoRT 4.23.0 ARM64 deb](https://dev-public.hailo.ai/2025_10/Hailo8/hailort_4.23.0_arm64.deb)
 - [HailoRT 4.23.0 CPython 3.12 ARM64 wheel](https://dev-public.hailo.ai/2025_10/Hailo8/hailort-4.23.0-cp312-cp312-linux_aarch64.whl)
 
-YOLOv8m-Poseは[公式Model Zoo v2.18.0 / Hailo-8 HEF](https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.18.0/hailo8/yolov8m_pose.hef)を両Dockerfile共通処理で自動取得し、リポジトリ管理の[manifest](models/pose_model.yaml)とともに`/models/`へ配置します。HailoRT 4.23.0とv2.18.0の固定を維持し、ユーザーがPiで取得したHEFのSHA256をビルド時に照合します。不一致はビルドを停止します。
+YOLOv8m-Poseは[公式Model Zoo v2.18.0 / Hailo-8 HEF](https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.18.0/hailo8/yolov8m_pose.hef)を両Dockerfile共通処理で自動取得し、リポジトリ管理の[manifest](src/fall_detection_edge/deployment/pose_model.yaml)とともに`/models/`へ配置します。HailoRT 4.23.0とv2.18.0の固定を維持し、ユーザーがPiで取得したHEFのSHA256をビルド時に照合します。不一致はビルドを停止します。
 
 manifestはユーザー提供のPi実HEF解析結果（UINT8 NHWC入力、9 raw出力、NMS出力なし）と固定公式ソースへ静的照合し、`verified_for_hef: true`を設定しました。rawデコーダをstrict score比較、公式IoU計算・抑制条件、NMS後最大300件へ合わせ、letterboxも公式の縮小補間・寸法計算へ修正しています。**これは実推論の成功・精度・10Hz性能の確認を意味しません。** [照合根拠と残る実機項目](models/README.md)を参照してください。
 
@@ -75,9 +77,11 @@ manifestはユーザー提供のPi実HEF解析結果（UINT8 NHWC入力、9 raw�
 
 Livox SDK2は上流のUbuntu 24.04ビルド修正済みcommit `68ae1e1dc77f61f03c95d7c2809831e198d0aedd`（SDK内表記1.3.3）へ固定し、Driver 1.2.6は維持します。既存`.env`を使う場合も`LIVOX_SDK2_COMMIT`を更新してください。SDKへのローカルパッチや強制includeオプションは追加していません。DriverのAPI・ライブラリ配置と静的に整合しますが、ビルド・実通信は未検証です。
 
-D455はRGBのみ640×480×30、RGB8の設定です（2026-11-10のユーザー指示で1280×720から変更）。Poseの元画素座標も640×480基準になり、将来の受信サーバ設定も合わせます。HEF入力は640×640のままletterboxで変換します。RSUSB版librealsenseとrealsense-rosをソースから構築します。USB再接続でデバイス番号が変わった場合は`.env`を更新してください。LivoxはPointCloud2 / 10Hz / `livox_frame`を初期値とし、[Livox JSON](config/livox/MID360_config.json)のIPを実環境へ合わせます。JSON内の外部変換はidentityを維持し、TFとの二重変換を避けます。
+D455はRGBのみ640×480×30、RGB8の設定です（2026-11-10のユーザー指示で1280×720から変更）。Poseの元画素座標も640×480基準になり、将来の受信サーバ設定も合わせます。HEF入力は640×640のままletterboxで変換します。RSUSB版librealsenseとrealsense-rosをソースから構築します。USB再接続でデバイス番号が変わった場合は`.env`を更新してください。LivoxはPointCloud2 / 10Hz / `livox_frame`を初期値とし、[Livox JSON](src/fall_detection_edge/deployment/MID360_config.json)のIPを実環境へ合わせます。JSON内の外部変換はidentityを維持し、TFとの二重変換を避けます。
 
 ## EdgeRMソースビルドの追加準備
+
+以下は既存のローカル `Dockerfile.edgerm` の記録です。Topic版への移行は提供元の `add-submodules.sh`、`rosdep-install.py`、`build-image.sh` と `src/Dockerfile` を使います。移行先で再利用するのは下記の配備別の特殊依存スクリプトです。
 
 参考はローカルの`robot-agent-edgerm-main.zip`（アーカイブコメントのcommit: `be22bb43865e3aea8185929a00ef8800f35bfd93`）内のrobot/server Dockerfile、補助関数、entrypoint、Compose、`.gitmodules`、README、Pythonノードです。古いローカル`robot-agent-edgerm`は今回の根拠にしていません。
 
@@ -156,12 +160,16 @@ EdgeRM版では`.env`の`EDGERM_URL`、`EDGERM_RUNTIME_NAME`、`EDGERM_VERBOSE`�
 
 ## 共通補助スクリプトと実行設定
 
-[build-tools.sh](build-tools.sh)は両DockerfileのRUNからsourceして使用します。
+[fall_detection_edge/deployment](src/fall_detection_edge/deployment)にはSDK・HailoRT導入スクリプト、ドライバの固定コミット、Hailoモデルmanifest、Livox JSON、Fast DDS XMLを同梱します。[fall_detection_server/deployment](src/fall_detection_server/deployment)にはGPU推論環境の導入スクリプトを置きます。Topic版の移行では3つのROSパッケージを提供元の `src/` にコピーします。
 
-- `git-clone(repository, ref, commit)`は専用BuildKitソースキャッシュ内でだけ動作し、既存checkoutの更新、固定commitへの切替、submodule同期・取得を行います。reset/cleanは実パスが`/var/cache/edge-build/`配下の場合だけ許可します。通常ROS版ではSDK/ドライバ取得、EdgeRM版ではそれに加えて改変ROSと不足依存の取得に使用します。取得結果はイメージ内`/opt/edge-source-locks/`へ記録します。
-- `colcon-build(base_path, install_base, targets...)`はテスト無効化、共通CMake設定、逐次パッケージビルドと`BUILD_JOBS`管理をまとめます。`--packages-up-to`でソース依存も対象にし、通常ROS版のドライバ/アプリ、EdgeRM版のROS underlay・ドライバ・アプリで使用します。
+[sensor-sdk-install.sh](src/fall_detection_edge/deployment/sensor-sdk-install.sh)は、Pi向けDockerfileから `bash /usr/local/lib/sensor-sdk-install.sh` で実行します。`LIBREALSENSE_COMMIT`、`LIVOX_SDK2_COMMIT`、`BUILD_JOBS` を受け取り、固定commitからlibrealsense、Livox SDK2の順に構築して `/usr/local` に導入します。毎回新しい作業ディレクトリを使い、終了時に削除します。取得・commit照合・ビルド・インストールの失敗時は処理を中止します。再試行はイメージのビルド段から実行してください。
 
-Hailo処理は[hailo-runtime-tools.sh](hailo-runtime-tools.sh)へ分離し、SDK構築・ドライバソース取得の後でCOPY・sourceします（EdgeRM版はドライバ構築の後）。
+[build-tools.sh](docker/build-tools.sh)は既存のローカルPi向けDockerfile用の補助です。移行先のROS依存取得・ビルドには提供元の仕組みを使います。
+
+- `git-clone(repository, ref, commit)`は専用BuildKitソースキャッシュ内で固定commit・submoduleを取得し、結果を `/opt/edge-source-locks/` へ記録します。通常ROS版ではROSドライバの取得に使います。
+- `colcon-build(base_path, install_base, targets...)`はテスト無効化、共通CMake設定、逐次パッケージビルドと `BUILD_JOBS` 管理をまとめます。通常ROS版では `--packages-up-to` でROSドライバとアプリを構築します。
+
+Hailo処理は[hailo-runtime-tools.sh](src/fall_detection_edge/deployment/hailo-runtime-tools.sh)へ分離し、SDK構築・ドライバソース取得の後でCOPY・sourceします（EdgeRM版はドライバ構築の後）。
 
 - `install-hailort()`は4.23.0のdeb/wheelをHTTPSで一時ディレクトリへ取得し、実debのARM64/版、wheelのCPython 3.12対応タグ・版・依存metadataを照合します。取得失敗・版違い・要件不整合でビルドを停止し、別版やミラーへ切り替えません。既知のPython依存はaptで用意し、pipは`--no-deps --no-index`で指定wheelだけを導入するため、依存解決でaptのNumPyを置換しません。終了時にダウンロード一時ファイルを削除します。この処理とnative ABI適合は未検証です。
 - `prepare-pose-model()`は固定v2.18.0 Hailo-8 HEFをHTTPSで取得し、取得失敗・空ファイル・指定SHA256不一致で停止します。同梱manifestのフラグ変更やHEFの実行は行いません。
@@ -170,7 +178,7 @@ HailoRT debは`apt-get install`せず、`dpkg-deb --extract`で一時展開し�
 
 `hailort`はdpkgのインストール済みパッケージとして登録しません。APTでのHailoRT更新・削除を前提とせず、固定版イメージを再ビルドして管理します。CLI/Pythonの動的リンク・非root権限・実推論はPiで未検証です。
 
-今回の分離では前段COPY対象のbuild-tools.shも変わるため、一度は前段キャッシュが無効になります。以降、hailo-runtime-tools.shだけを変更する場合はHailoより前のROS/RealSense/Livox工程へ影響しない配置です。通常版のドライバ/app colcon構築はHailoの後なので再実行対象です。ベース・SDK SHA・前段Docker命令等が同じことが条件で、実際のキャッシュ再利用は今回確認していません。[deb内容・省略処理の影響と確認項目](docs/hailort_deb_review.md)を記録しています。
+通常ROSのPi用Dockerfileでは、センサSDK用スクリプトを `build-tools.sh` より先に、HailoRT用スクリプトをROSドライバの取得後にコピーします。HailoRT用スクリプトの変更は通常版の後段colconに影響します。Piイメージでのキャッシュ再利用は未確認です。[deb内容・省略処理の影響と確認項目](docs/hailort_deb_review.md)を記録しています。
 
 [ros_entrypoint.sh](ros_entrypoint.sh)は両イメージで共通です。必須のROS setupとworkspace setupの存在を確認し、順に読み込んで`exec "$@"`します。欠けている場合は理由を示して起動を失敗させます。旧`docker/entrypoint.sh`と二重の生成処理は残していません。
 
@@ -195,7 +203,7 @@ docker compose logs -f edge-edgerm
 
 コミットとsubmoduleは固定しますが、apt/pipや上流CMakeが取得する推移依存まで固定したhermetic buildではありません。ビルド可能・ハードウェア互換・動作済みとは主張しません。過去の[Pi引継ぎ](docs/pi_validation_handoff.md)と[設計対照](docs/design_to_code_review.md)の旧バインディング/単一Docker切替の記述は履歴です。今回の配備方法はこのREADMEと現在のDocker/Composeを参照してください。[実装進捗](docs/implementation_progress.md)にも今回の差分と未検証事項を記録しています。
 
-## 通常ROS 2による分散GPUサーバ（実装済み・動作未検証）
+## 通常ROS 2による分散GPUサーバ
 
 `feature/distributed-pipeline`では、既存のエッジ処理に変更を加えず、
 `fall_detection_server`を追加しています。この節のサーバ通信は通常ROS 2のTopic経由です。
@@ -206,9 +214,10 @@ Pi: frame_publisher_node → /synchronized_frame
 GPU: preprocess_node → /preprocessed/frame → inference_node → /fall_detection/result
 ```
 
-`preprocess_node`は受信1件につき1件、`pose.header`を保持し、骨格51要素と点群768要素の
-ゼロ配列を配信します。人物選択・座標正規化・点群抽出／サンプリングは行いません。
-**実人物の転倒検知として結果を使用しないでください。**
+`preprocess_node`は受信1件につき、元RGBの`pose.header`と、骨格51要素・点群768要素を配信します。
+人物は`oc-demo`の起動設定（検出信頼度0.4、bbox面積比3%、関節信頼度と有効関節平均0.4、有効関節6個）を満たす候補から、bbox面積が最大の1人を選びます。XYは元画像幅・高さで割ります。有限な関節の信頼度は選択後も保持し、3値ともNaNの欠損関節はモデル入力でゼロにします。部分NaN・無限大を含む候補は除外し、適格な人物がいない場合は骨格をゼロにします。
+点群はエッジでTF・ROI処理されたXYZから非有限点を除き、256点に整形します。256点超は重複なし、1～255点は重複あり、256点は順序を保持、0点はゼロです。レイアウト不正の場合は警告し、点群側をゼロにして受信1件につき1件の出力を維持します。`tag`はモデル入力に含めません。
+元画像幅・高さは`server.yaml`で2ノードに共通適用します。再生時は記録の解像度に合わせてください。
 3つの通信経路はReliable / Keep Last / Depth 10 / Volatileです。
 
 推論コードの流用元は`oc-demo`の`d410fb145aa5de0b0cf9c46b05a7177147097071`です。
@@ -232,60 +241,78 @@ QoSの明示指定、モデル読み込み失敗の停止処理を適用しま�
 
 | 項目 | 構成 |
 |---|---|
-| OS / CUDA | linux/amd64、`nvidia/cuda:12.8.1-devel-ubuntu24.04` |
-| ROS / Python | Jazzy ROS Base、Python 3.12、`/opt/venv --system-site-packages` |
+| OS / CUDA | linux/amd64、`ubuntu:noble`、NVIDIA公式APTのCUDA 12.8.1開発コンポーネント |
+| ROS / Python | Jazzy ROS Base（公式APT）、UbuntuのシステムPython 3.12 |
 | PyTorch / TorchVision | 2.11.0 / 0.26.0、公式cu128 index |
 | MMAction2 / MMEngine / MMCV | 1.2.0 / 0.10.7 / 2.1.0 |
-| NumPy / OpenCV | 1.26.4 / opencv-contrib-python-headless 4.9.0.80 |
+| NumPy / OpenCV | 1.26.4 / opencv-contrib-python 4.9.0.80 |
 | setuptools | 79.0.1（colcon-coreの要求`<80`に適合） |
 | その他 | einops、matplotlib、scipy、Pillow、decordおよび上記の依存パッケージ |
 | DDS / 配備 | rmw_fastrtps_cpp、host network、NVIDIA Container Toolkit |
 
 matplotlibはMMAction2のimport依存として導入し、可視化ノードは追加しません。
 RealSense、Livox、HailoRT、MMPose、RTMDet、ViTPose用環境は導入しません。
-Headless版を先に導入してから、MMEngine 0.10.7を公式Gitタグ`v0.10.7`の
-ソースアーカイブからビルドします。上流のcv2検出処理によりGUI版の追加を避けます。
+contrib版を先に導入してから、MMEngine 0.10.7を公式Gitタグ`v0.10.7`の
+ソースアーカイブからビルドします。上流のcv2検出処理により別のOpenCV wheelの追加を避けます。
 PyPIの同版sdistは`requirements/runtime.txt`を欠き、再構築時に依存宣言が欠落するため使いません。
-MMAction2は上流が宣言するOpenCV contribのHeadless版を先に入れ、必要な依存を明示して
-`--no-deps`で導入します（pip上の`opencv-contrib-python`依存名はHeadless版と別名です）。
-これはライブラリのソース／バージョン制約の書き換えを行うものではありません。
-[上流のMMCV手順](https://mmcv.readthedocs.io/en/2.x/get_started/build.html)も、
-MMCVより前にHeadless版を導入する方法を案内しています。
+MMAction2は必要な依存を先に入れ、公式v1.2.0の完全なソースから `--no-deps` でeditable導入します。
 
 MMCVは公式wheel索引を優先し、適合wheelがなければ同じ2.1.0の公式sdistからCUDA opsを
 ビルドします。調査時点で`cu128/torch2.11/index.html`はHTTP 404でした。
 2026-12-07、PyTorch 2.11 / CUDA 12.8 / Python 3.12でMMCV 2.1.0のCUDA ops付き
-ソースビルドとROS 2の2パッケージのビルドに成功しました。GPUでの実行互換性は未検証です。
+ソースビルドに成功しました。2026-12-11にRTX 5070 TiでCUDA NMSと学習済みモデルのforwardを確認しました。
 失敗時はビルドログを確認し、ソース改変、制約の緩和、mmcv-liteへの置換は行わず対応案を相談します。
 ビルド引数`TORCH_CUDA_ARCH_LIST`は初期値`8.0;8.6;8.9;9.0+PTX`です。
 対象GPUに合わせて確認してください。`MAX_JOBS`初期値は2です。
 
-サーバイメージは`fall_detection_msgs`と`fall_detection_server`だけをビルドします。
-colcon自体を`/opt/venv/bin/python`で呼び、生成されるPythonノードの実行にも同じvenvを使用します。
-起動時は`server_entrypoint.sh`がROS・ビルド済みワークスペース・venvを読み込みます。
+サーバイメージは`fall_detection_msgs`、`fall_detection_edge`、`fall_detection_server`を同じソースからビルドします。
+ROSとOSの依存は`package.xml`を起点に標準rosdepで解決します。実機ドライバはPiの配備設定から導入するため、GPUビルドにドライバ除外オプションは不要です。
+[gpu-runtime-tools.sh](src/fall_detection_server/deployment/gpu-runtime-tools.sh)はUbuntu 24.04 amd64上で、NVIDIA公式APTからCUDA 12.8.1のコンパイラ・共有ライブラリ・開発ヘッダを導入します。CUDA 12.8の必要ファイルが揃っていれば再利用します。`--cuda-only` ではToolkitだけを導入・検査します。実行時のGPUアクセスには、コンテナ起動時にNVIDIA Container Toolkitが提供するホストドライバが必要です。
 
-### 許可取得後のビルド・段階的確認手順（GPU実行は未実施）
+Pythonの導入とノード実行には `/usr/bin/python3` を使います。UbuntuのPEP 668マーカーを保持し、イメージ構築中、スクリプトのpip導入コマンドにだけ `--break-system-packages` を指定します。pipの導入先は `/usr/local/lib/python3.12/dist-packages` です。setuptoolsの固定版は `--ignore-installed --no-deps` で導入し、APT管理のsetuptoolsと `pkg_resources` を残します。APT版NumPyが固定版1.26.4を満たす場合は再利用し、Pythonの `cv2` はpipのcontrib版を優先します。colconも同じシステムPythonで実行し、起動時は `server_entrypoint.sh` がROSとワークスペースを読み込みます。
 
-2026-12-07の修正後イメージでは、GPUなし・ネットワークなし・ホストマウントなしの
-一時コンテナで依存確認を実施しました。setuptools 79.0.1、MMEngine 0.10.7のimport、
-OpenCVがHeadless版1種類だけであること、`cv2`の`GUI: NONE`を確認しています。
-`pip check`の終了コードは1で、指摘は次の1件だけです。
+EdgeRMの依存フックは、[Pi側の `10-edge-deps.sh`](src/fall_detection_edge/rosdep/10-edge-deps.sh) がARM64、[GPU側の `10-gpu-runtime.sh`](src/fall_detection_server/rosdep/10-gpu-runtime.sh) がamd64の `exec` 工程でだけ動作します。Pi側のフックはSDK・HailoRT・HEFを導入し、Livox JSONとFast DDS XMLを `/opt/edge-config/` に配置します。実機でLivoxを起動するときは `livox_config_path:=/opt/edge-config/MID360_config.json` を指定します。通常ROSのDockerfileは導入本体を直接呼びます。
 
-```text
-mmaction2 1.2.0 requires opencv-contrib-python, which is not installed.
+移行時は、対象ブランチの `rosdep-install.py` がフックに `exec` を単独の引数として渡し、その工程を最終イメージが継承することを確認します。最終GPUイメージではCUDA共有ライブラリ、`/usr/local/lib/python3.12/dist-packages`、editable導入先の `/opt/mmaction2` とAPT実行時ライブラリを確認します。Pi側では `/usr/local` のSDK、HailoRTライブラリ・wheel、`/models` と `/opt/edge-config` を確認します。
+
+GPUマシンで、センサードライバ・Hailo・Serviceブリッジを止めてエッジ処理だけ起動する例です。
+記録再生や入力の配信は、このコンテナと同じROSネットワーク内で行います。
+
+```bash
+docker run --rm -it --runtime=runc --network=none --shm-size=256m \
+  -e FASTRTPS_DEFAULT_PROFILES_FILE=/edge-fastdds.xml \
+  --mount type=bind,src="$PWD/src/fall_detection_edge/deployment/fastdds.xml",dst=/edge-fastdds.xml,readonly \
+  fall-detection-server:jazzy-cu128 \
+  ros2 launch fall_detection_edge edge.launch.py \
+    start_drivers:=false start_hailo_pose:=false enable_bridge:=false
 ```
 
-MMAction2の依存宣言がHeadless版の配布名を認識しないことによる未解決事項です。
-GUI版を追加せず、ソース／依存metadataの改変も行っていません。`pip check`合格とは扱いません。
-ホストでは最終起動（2026-11-18 16:27 JST）後の12月5日の自動更新で、
-ディスク上のNVIDIAモジュールとNVMLが595.112.07になった一方、ロード中は595.99.02でした。
-両カーネル7.0.0-43／44に新モジュールが導入済みで、再起動で整合する可能性は高いものの未確認です。
-ホスト再起動・ドライバ操作・GPU実行は行っていません。
+入力は既定で`/camera/camera/color/image_raw`、`/livox/lidar`、`/pose_frame`です。
+LiDAR点群には`float32`のXYZと`uint8`の`tag`が必要です。点群の`frame_id`から
+`fall_detection_frame`へのTFを用意します。TFが記録に含まれる場合は、重複を避けるため
+`publish_mount_tf:=false`を指定します。RGBとLiDARのstampは既定16.7msの同期範囲内にあり、
+`PoseFrame.header.stamp`は該当するRGBのstampと完全一致する必要があります。
+センサー入力の既定購読QoSはBest Effort、`/pose_frame`の供給にはReliableを使用します。
+640×480のRGB8の再生には、上記のFast DDS共有メモリ設定を使います。
+Pi起動の`start_drivers`と`start_hailo_pose`の既定値はともに`true`です。
+
+通常ROSで`/synchronized_frame`をBest Effortにする場合は、`edge.yaml`の`frame_publisher_node`と`server.yaml`の`preprocess_node`で、起動時に`synchronized_frame_best_effort: true`を指定します。双方の既定値は`false`（Reliable）です。Best Effort試験ではReliableを要求する旧Serviceブリッジを停止します。エッジ内部、`/preprocessed/frame`、結果トピックの設定はこのパラメータの対象外です。
+
+### 依存を追加するとき
+
+- ノードや共通launchが直接使うROSパッケージは、該当する`package.xml`に宣言します。
+- rosdepで解決できるOSライブラリは、`package.xml`のrosdepキーを通して導入します。同じ依存をDockerfileのAPT一覧に重ねて指定する必要はありません。
+- 実機だけで起動する外部ドライバは、対象機器の配備設定に導入先とビルド対象を明示します。EdgeRMでは提供元手順で選ぶ対象にドライバ名を明示し、選定した提供元ソースで依存解決手順を確認します。
+- 固定版SDKと特殊ランタイムは、対応する機種の導入工程でバージョン、取得先、必要なビルド条件を固定します。
+- GPU推論のPython依存は、GPU用スクリプトに版・取得元・ビルド順を記録し、ノードが使うシステムPythonで `pip check` を行います。
+
+### ビルド・段階的確認手順
+
+依存・GPU・記録再生の検証結果は[実装履歴](docs/implementation_progress.md)を参照してください。
 
 対象ホストと稼働中のコンテナ／センサ利用を確認し、実行許可を得てから行います。
 GPUサーバにはDocker / Compose、NVIDIAドライバ／Container Toolkit、チェックポイント3ファイルが必要です。
-`data/checkpoints/{camera,lidar,fusion}/best_model.pth`は存在確認のみ実施しました。
-チェックポイントの中身、モデルとの適合、GPUロードは未確認です。
+`data/checkpoints/{camera,lidar,fusion}/best_model.pth`を用意してください。
 重みはイメージにCOPYせず、`/data/checkpoints`に読み取り専用でマウントします。
 ファイル不足時は推論ノードが不足パスを列挙して停止します。
 
@@ -300,10 +327,10 @@ GPUサーバにはDocker / Compose、NVIDIAドライバ／Container Toolkit、�
 
    ```bash
    docker compose -f compose.server.yaml run --rm server ros2 pkg prefix fall_detection_server
-   docker compose -f compose.server.yaml run --rm server python -c 'import sys, torch, torchvision, mmcv, mmengine, mmaction, cv2; from mmcv.ops import nms; from fall_detection_server.models.fusion_model import CameraLiDARFusionModel, HAS_MMACTION; from fall_detection_server.utils.heatmap_generation import HAS_MMACTION_TRANSFORMS; print(sys.executable, torch.__version__, torchvision.__version__, mmcv.__version__, mmengine.__version__, mmaction.__version__, cv2.__version__); assert HAS_MMACTION and HAS_MMACTION_TRANSFORMS; assert torch.cuda.is_available(); x=torch.ones((64,64),device="cuda"); y=x@x; torch.cuda.synchronize(); print(y[0,0].item(), y.device)'
+   docker compose -f compose.server.yaml run --rm server python3 -c 'import sys, torch, torchvision, mmcv, mmengine, mmaction, cv2; from mmcv.ops import nms; from fall_detection_server.models.fusion_model import CameraLiDARFusionModel, HAS_MMACTION; from fall_detection_server.utils.heatmap_generation import HAS_MMACTION_TRANSFORMS; print(sys.executable, torch.__version__, torchvision.__version__, mmcv.__version__, mmengine.__version__, mmaction.__version__, cv2.__version__); assert HAS_MMACTION and HAS_MMACTION_TRANSFORMS; assert torch.cuda.is_available(); x=torch.ones((64,64),device="cuda"); y=x@x; torch.cuda.synchronize(); print(y[0,0].item(), y.device)'
    ```
 
-   `sys.executable`が`/opt/venv`配下、演算結果が64.0、deviceがCUDAであることを確認します。
+   `sys.executable`が `/usr/bin/python3`、演算結果が64.0、deviceがCUDAであることを確認します。
    Heatmap変換のimportが失敗した場合も、その原因を確認してから進めます。
 
 3. サーバの2ノードを起動します。モデルロード成功ログと使用deviceを確認します。
@@ -344,5 +371,4 @@ GPUサーバにはDocker / Compose、NVIDIAドライバ／Container Toolkit、�
    `hz`や連続`echo`はCtrl+Cで終了します。Headerは対応する同一入力のstampで比較します。
    50件目以降に`model=`を含む推論ログと結果配信が現れることを確認します。
    10Hz入力・約1Hz判定更新は目標であり、達成は未確認です。
-   ゼロ入力でHeatmap生成・正規化・学習済みモデルのGPU推論が失敗する場合は、例外を記録し、
-   モデルや前処理アルゴリズムを変更せず原因を報告します。
+   記録LiDARと合成骨格を使う試験は、Hailoを含む実機検証や転倒検知精度の評価とは区別します。

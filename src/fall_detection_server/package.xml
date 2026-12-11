@@ -5,13 +5,15 @@
   <description>Distributed GPU fall detection server.</description>
   <maintainer email="maintainers@example.com">Fall detection maintainers</maintainer>
   <license>Apache-2.0</license>
-  <buildtool_depend>ament_python</buildtool_depend>
+  <buildtool_depend>python3-setuptools</buildtool_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>fall_detection_msgs</exec_depend>
+  <exec_depend>sensor_msgs_py</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
+  <test_depend>python3-pytest</test_depend>
   <!-- GPU/model dependencies are pinned by Dockerfile.server. -->
   <export><build_type>ament_python</build_type></export>
 </package>

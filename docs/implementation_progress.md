@@ -193,3 +193,61 @@
 - /var/log/apt/history.logで2026-12-05 06:08:25〜06:09:15 JSTのunattended-upgradeにより595.99.02→595.112.07更新を確認。dpkg.log・unattended-upgradesログも照合。カーネルログは旧モジュールと新クライアントのAPI mismatchを記録。更新後に未再起動のため旧モジュールが残ることが原因と判断。再起動で整合する可能性は高いが、実施しておらず解消は未確認。reboot-requiredは存在（kernel7.0.0-44/linux-base）。再起動・再インストール・モジュール再読込・ドライバ設定変更は未実施。
 - 終了後の既存3コンテナはStartedAt・image ID不変、running、RestartCount=0。研究タグのimage IDも不変。空き約341GB。研究用環境／他のコンテナの変更、Pi操作、コミット／Pushなし。READMEと本履歴に結果を反映。
 - ログ（一時領域）：初回中断/tmp/lcfall-server-rebuild-QN6Xgr.log、最終成功/tmp/lcfall-server-rebuild-aHNda7.log、依存確認/tmp/lcfall-server-dependencies-ETSVeI.log。
+
+## 通常ROSのGPU環境に3パッケージを導入（2026-12-11）
+
+- `edge.launch.py`でLivox設定のパッケージ検索をドライバ起動時のみに限定し、`start_hailo_pose`を追加。Pi既定値は`true`。非実機起動は`start_drivers:=false start_hailo_pose:=false enable_bridge:=false`。同期・LiDAR前処理・集約は既存実装を使用。
+- `Dockerfile.server`では3パッケージと依存を対象とする。ROS依存は標準rosdepで導入し、GPUプロファイルの除外はセンサードライバ2種とpipで供給する直接のOpenCV依存。Pi用manifestのドライバ宣言を維持した。`ament_python`はビルド方式として維持し、rosdepが解決できるビルド依存`python3-setuptools`を宣言。エッジの`tf2_ros_py`も明示した。cv_bridgeのAPT推移依存からpython3-opencvが入り、動作確認時のvenvはcontrib版cv2 4.9.0をロードした。
+- 既存GPUイメージをベースとした隔離検証イメージにrosdepで依存導入し、空のビルド／インストール先でcolconによる3パッケージの構築と`ros2 pkg prefix`を確認。`pip check`とcv_bridgeのRGB8往復変換成功。センサードライバが存在しない状態でエッジの3ノードと静的TFを起動。
+- 読み取り専用で試行15の記録を通常ROSで等速再生。RGB 300件、LiDAR 100件、ゼロstampなし。点群はlivox_frameでXYZ float32、tag uint8。同期99組、非空のROI出力99件、元LiDAR stampとXYZ/tagを確認。対応するPoseFrameの記録が見つからずSynchronizedFrameは0件。
+- 別途640×480の合成RGB、2点の合成PointCloud2、合成PoseFrameで集約まで検証。既存Fast DDS設定と256MiBの共有メモリで、5ms差の同期、元stampの照合、TF変換、ROI後の1点、tag=7を保持するSynchronizedFrame 1件を確認。初回は既定コンテナ設定で画像が届かなかった。Hailo・センサ・EdgeRM・サーバGPU推論は未検証。
+- CUDAベースからの`Dockerfile.server`ビルドも終了0。検証タグ`fall-detection-server:three-package-validation`、image ID `sha256:28d0a5e325847727d039711fda05320c5c61123ccab73778be8d0d81de4b5f64`。新規一時コンテナで3パッケージのprefix、pip check終了0、OpenCV 4.9.0／torch 2.11.0+cu128／torchvision 0.26.0+cu128／MMCV 2.1.0／MMEngine 0.10.7／MMAction2 1.2.0のimportを確認。既存サーバタグと既存コンテナは維持。
+
+## 実機ドライバを配備設定で管理（2026-12-11）
+
+- 既存3パッケージ構成を維持。`fall_detection_edge/package.xml`からRealSense・Livoxの実行依存だけを除外し、通常ROS版Piの`Dockerfile`では両ドライバを明示的なcolcon対象にした。EdgeRM版は既存のドライバ工程ですでに両方を明示している。固定コミット、ビルド条件、HailoRT導入、launchの既定値は維持。
+- `Dockerfile.server`は全3パッケージのmanifestを標準rosdepに渡し、`--skip-keys`なしで依存導入。OpenCVのAPT依存はrosdepに委ね、GPU用venvのcontrib wheelは維持。CUDAと推論ライブラリの工程は既存のビルドキャッシュを再利用。
+- `docker build --progress=plain --platform linux/amd64 -f Dockerfile.server -t fall-detection-server:deployment-deps-validation .`は終了0。rosdep成功、colconは3パッケージ成功。イメージIDは`sha256:129bd6de228a03c7c16e9d1b399431df9c310125e89208f2c9fbbd3d71f30f9f`。一時コンテナで3パッケージのprefix、両ドライバ・Hailo Pythonモジュールの不在、`pip check`、推論ライブラリのimportを確認。
+- 前回と同じFast DDS XMLを読み取り専用でマウントし、共有メモリ256MiB、GPUなしのコンテナで、`ros2 launch fall_detection_edge edge.launch.py start_drivers:=false start_hailo_pose:=false enable_bridge:=false`を実行。試行15のMCAP再生は同期99組・非空ROI99件。対応する記録PoseFrameがないため集約出力0件。別の640×480合成RGB・合成点群・合成PoseFrameでは、元stampとROI内のtag=7を保ったSynchronizedFrameを1件確認。
+- ログは`/tmp/lcfall-deployment-deps-final.log`、`/tmp/lcfall-deployment-deps-install.log`、`/tmp/lcfall-deployment-deps-recorded.log`、`/tmp/lcfall-deployment-deps-synthetic.log`。Pi実機、EdgeRM提供元の実行環境、GPU推論は今回の検証範囲外。既存の研究コンテナは引き続き稼働。
+
+## GPU側の入力変換と学習済みモデルによるROS推論（2026-12-11）
+
+- `preprocess_node`を実入力変換へ変更。oc-demoの起動設定を引き継ぎ、適格な候補から最大bboxを選択し、XYを元画像の幅と高さで除算。有限な低信頼度関節は保持し、全NaNの欠損関節はモデル入力でゼロ。部分NaN・無限大のある候補は除外。適格人物なしは骨格ゼロ。点群はエッジTF・ROI後のXYZのみ、非有限値を除外し、oc-demo相当の256点サンプリングを適用。レイアウト不正は警告して点群側をゼロ。推論の48フレーム正規化、Heatmap、補助判定、モデル、メッセージは変更なし。
+- `sensor_msgs_py`をmanifestに宣言して標準rosdepで導入。共通画像寸法を両ノードへ適用し、今回の記録再生では1280×720、本番既定は640×480を維持。イメージ`fall-detection-server:frame-preprocessing-validation`（ID `ca4d0690b184…`）で3パッケージをビルド。pytestは9件成功。人物0／複数／欠損、点群0／1／255／256／257、非有限点、big-endianと行パディングを確認。
+- RTX 5070 Ti、PyTorch2.11.0+cu128、CUDA12.8、MMCV2.1.0。CUDA行列積とMMCV CUDA NMSが成功。MMAction2のHeatmapは17×48×64×64、有限・非ゼロ。cameraとlidarの単体チェックポイントはmissing/unexpected keysなし、fusionの全体チェックポイントは既存のキー照合を通過。ROSノードは3重みをcuda:0でロード。
+- 試行15のRGB・LiDAR記録を0.5倍で再生。対応するPoseFrame記録が見つからないため、同期済みRGBと同stampの合成立位COCO17を入力。同期99組、非空ROI99件、SynchronizedFrame99件、前処理99件、学習済みモデルのforward5回、結果配信5件。前処理の全99件について元RGB stampとframe_id、有限かつ非ゼロの骨格とXYZ、採用された点が元ROI点群に含まれることを確認。結果は50/60/70/80/90件目のRGB stampとframe_idを保持。モデル確率の表示範囲は0.000037〜0.000080、最終confidenceは0.00003737〜0.00007964。補助値は全件0でLiDAR補助はoff。全件prediction=false。
+- 同じFast DDS設定で従来の合成SynchronizedFrame 1件も再確認。検証ログは`/tmp/lcfall-frame-preprocess-tests.log`、`/tmp/lcfall-gpu-preflight.log`、`/tmp/lcfall-frame-model-checkpoints.log`、`/tmp/lcfall-gpu-recorded-pipeline.log`、`/tmp/lcfall-frame-preprocess-edge-regression.log`。Hailo実機・精度・等速での持続性能は未検証。既存研究コンテナ・ホストドライバ・重みは変更せず、commit/pushなし。
+
+## 特殊依存の整理と通常ROSの境界QoS（2026-12-11）
+
+- GPU推論依存を`gpu-runtime-tools.sh`に分離。CUDA 12.8開発環境、amd64、システムPython 3.12を前提とし、既存のvenv、固定版、Pythonライブラリの導入順とCUDA拡張ビルド条件を維持。標準ROSの導入、manifestからのrosdep、colconは`Dockerfile.server`に残す。
+- Piの固定版librealsense・Livox SDK2の構築を`build-tools.sh`へ集約。ROSドライバのビルド対象は両Pi Dockerfileで指定し、HailoRTは既存の`hailo-runtime-tools.sh`で導入する。提供元ビルドへのフック追加は見送り、GPU用CUDAとビルド段から最終段へのvenv・公式MMAction2ソース・共有ライブラリの引き継ぎを手動移行時の確認項目とした。
+- `/synchronized_frame`の送受信端にだけ`synchronized_frame_best_effort`を追加。既定はReliable、Best Effortの試験時は両端を切り替えて旧Serviceブリッジを停止する。
+- `docker build --platform linux/amd64 -f Dockerfile.server -t fall-detection-server:qos-validation .`が成功。`--skip-keys`なしのrosdep、全3パッケージのcolconとインストール先、`pip check`、前処理pytest 9件を確認。旧検証イメージとPython配布物213件、APTパッケージ1035件の名前・バージョンが一致。RTX 5070 TiでPyTorch CUDA演算、MMCV CUDA NMS、MMAction2 Heatmap生成に成功。
+- 試行15のRGB・LiDAR記録を等速再生し、同stampの合成PoseFrameを入力。既存Fast DDS設定を使った別コンテナ間で、両モードとも同期10.001 Hz、同期・非空ROI・送信・受信・実前処理が各99件、欠落・重複・順序変化が0件。3つの重みを`cuda:0`でロードし、48フレーム窓・stride 10で50・60・70・80・90件目の元RGB stampを保持した結果を5件配信。通常ROSの今回の再生条件における測定であり、長時間・ネットワーク劣化時・EdgeRM・Pi実機での挙動は未検証。
+- 既存の両launchに`params_file`で検証用YAMLを渡し、送信・受信それぞれのBest Effort設定をROSグラフで確認。エッジ側は実機ドライバ・Hailo・旧Serviceブリッジを無効にして起動。
+- ログは`/tmp/lcfall-qos-build.log`、`/tmp/lcfall-qos-regression.log`、`/tmp/lcfall-qos-final-reliable.log`、`/tmp/lcfall-qos-final-best_effort.log`。既存研究コンテナ3件は同じ起動時刻で継続稼働。ホストドライバの変更、コミット、Pushは未実施。
+
+## センサSDK導入の独立（2026-12-11）
+
+- `sensor-sdk-install.sh`へ非ROS SDKだけを分離。固定commitの取得・照合、librealsenseからLivox SDK2の順序、CMake引数、既定の `/usr/local`、`ldconfig`を維持。再実行は毎回一時ディレクトリでクリーン構築し、失敗時はその段を停止する。通常ROS用と既存のローカルEdgeRM用のPi Dockerfileから呼ぶ。ROSドライバの取得・ビルドは各既存Dockerfileに残す。
+- Topic移行先では提供元の3スクリプトと `src/Dockerfile` を使う。特殊依存だけを配備種別に応じて呼び出す。提供元の対象版のフックの引数・ステージとLivoxのCMake引数の受け渡しは未確認。
+- Pi用はシェル構文、固定commit、SDKのCMakeコマンド・導入順、ROSドライバの引数と呼び出し順を静的照合。GPU用Dockerfileのキャッシュ済みのビルドを検証タグで再現し、別の空のビルド・インストール先で3パッケージをcolconから再構築。 `pip check` と前処理pytest 9件に成功。
+- 同じ記録RGB・LiDARと合成PoseFrameを使い、Reliable・Best Effortとも同期・非空ROI・送受信・前処理各99件、欠落・重複・順序変化0件、実CUDA推論・結果配信各5件を確認。ログは `/tmp/lcfall-sdk-split-*.log`。Pi実ビルドとEdgeRMの取得・ビルド・配備は未実施。
+
+## Ubuntu NobleからのCUDA導入とシステムPythonへの統一（2026-12-11）
+
+- GPU用Dockerfileを `ubuntu:noble` に変更し、Jazzyは公式APT、3パッケージの依存はrosdepで導入。colconとノードを `/usr/bin/python3` に統一し、entrypointのvenv起動を削除。
+- `gpu-runtime-tools.sh` はNVIDIA公式のUbuntu 24.04 amd64向けAPTからCUDA 12.8.1のコンパイラ・ランタイム・開発ライブラリを導入。可視化ツールの依存が12.8.2の開発ライブラリを要求したため、導入対象は用途に必要なToolkitコンポーネントに限定。クリーンNobleで `--cuda-only` を実行し、nvcc 12.8.93によるコンパイルと `libcudart.so.12` の動的リンク、ドライバパッケージの不在、再実行時の再利用を確認。
+- pipによる導入はイメージ構築中の専用スクリプトに限定し、PEP 668マーカーを保持したまま `--break-system-packages` でNobleのローカル導入先を使用。既存の推論ライブラリ固定版、導入順、MMCVのCUDAビルド条件を維持。
+- 初回のAPT整合性検査で、pipのsetuptools更新がAPT管理のsetuptoolsと `pkg_resources` のファイルを削除することを確認。固定版setuptoolsだけ `--ignore-installed --no-deps` とし、APT版を保持。修正後に `--pull --no-cache` で再構築し、APT管理Pythonファイルの検査、通常pipのPEP 668拒否、全3パッケージのビルドとインストール、ノードshebang、rosdep check、pip check、前処理テスト9件に成功。
+- 最終イメージでAPT版NumPy 1.26.4、pip版OpenCV contrib 4.9.0.80、Jazzyのcv_bridgeによるBGR→RGB変換を確認。RTX 5070 TiでPyTorch CUDA演算、MMCV CUDA NMS、MMAction2 Heatmap生成に成功。GPUイメージ内にPi用ROSドライバ・HailoRT・NVIDIAドライバパッケージがないことを確認。
+- 試行15の記録RGB・LiDARと同stampの合成PoseFrameを約10 Hzで再生し、Reliable・Best Effortとも送受信・同期・非空ROI・前処理各99件、欠落・重複・順序変化0件、3チェックポイントによる実CUDA推論と結果配信各5件を確認。結果は元RGB stampを保持。ログは `/tmp/lcfall-noble-final-clean-build.log`、`/tmp/lcfall-noble-cuda-only-final.log`、`/tmp/lcfall-noble-regression.log`、`/tmp/lcfall-noble-final-{reliable,best_effort}.log`。EdgeRMの対象版フック引数・ステージ継承の実機構は未検証。
+
+## パッケージ内の配備資産とrosdepフック（2026-12-11）
+
+- 既存のSDK・HailoRT・GPU導入スクリプトを対応パッケージの `deployment/` に移動。Hailoモデルmanifest・Livox JSON・Fast DDS XMLもエッジパッケージに移動。固定lockを同梱し、`docker/build-tools.sh` と通常ROS・ローカル旧EdgeRM用Dockerfile、Composeの参照を更新。移動した7ファイルのSHA256が一致。
+- エッジとサーバの `rosdep/` に実行可能フックを追加。単独の `exec` 工程のみを受け付け、arm64/amd64で配備を選択する。3パッケージだけを取得側のディレクトリ構成へコピーし、代替コマンドによる試験で作業ディレクトリに依存しない呼び出し、build工程のスキップ、アーキテクチャ選択、失敗伝播を確認。Piの依存導入とEdgeRMのビルドは実行していない。
+- 新しい参照で `Dockerfile.server` から `fall-detection-server:package-deployment-validation` を構築。3パッケージのビルド・インストール、rosdep、pip check、前処理テスト9件、CUDA演算・MMCV CUDA NMS・Heatmap生成に成功。イメージ内でGPUスクリプトの一致、同梱資産とフックの実行権限を確認した。
+- 記録RGB・LiDARと同stampの合成PoseFrameを約10 Hzで再生し、Reliable・Best Effortとも同期・非空ROI・送受信・前処理各99件、欠落・重複・順序変化0件、3チェックポイントを用いたCUDA推論・結果配信各5件を確認。元RGB stampを保持。ログは `/tmp/lcfall-package-deployment-*.log`。提供元対象版の実行時引数、最終段の依存継承、Topic通信は移行時の確認項目。

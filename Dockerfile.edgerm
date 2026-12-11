@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # EdgeRM Jazzy is built from source on Ubuntu; never layered over stock ROS.
+# Legacy local recipe. Topic migration uses the provider's build entry points.
 # Source/configuration only. Private source/API and ARM64 compatibility unverified.
 FROM ubuntu:24.04
 SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
@@ -9,7 +10,7 @@ ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 ROS_DISTRO=jazzy ROS_PYTHON_VERSION=3 \
     ROS_INSTALL_BASE=/opt/ros/jazzy WORKSPACE_DIRECTORY=/opt/edge_ws \
     PYTHONUNBUFFERED=1 LD_LIBRARY_PATH=/usr/local/lib CMAKE_PREFIX_PATH=/usr/local \
     RCUTILS_LOGGING_USE_STDOUT=1 RCUTILS_LOGGING_BUFFERED_STREAM=1
-COPY build-tools.sh /usr/local/lib/edge-build-tools.sh
+COPY docker/build-tools.sh /usr/local/lib/edge-build-tools.sh
 # The apt-source release/checksum is the explicit noble input from the reference
 # ZIP, not a claim that it is the newest release. No ROS binary core is installed.
 RUN --mount=type=tmpfs,target=/tmp <<'BUILD'
@@ -151,23 +152,8 @@ ARG LIBREALSENSE_COMMIT
 ARG REALSENSE_ROS_COMMIT
 ARG LIVOX_SDK2_COMMIT
 ARG LIVOX_DRIVER_COMMIT
-RUN --mount=type=cache,id=edge-edgerm-sources-v1,target=/var/cache/edge-build,sharing=locked <<'BUILD'
-source /usr/local/lib/edge-build-tools.sh
-mkdir -p /var/cache/edge-build/librealsense /var/cache/edge-build/Livox-SDK2
-cd /var/cache/edge-build/librealsense
-git-clone https://github.com/realsenseai/librealsense.git "$LIBREALSENSE_COMMIT" "$LIBREALSENSE_COMMIT"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFORCE_RSUSB_BACKEND=ON \
-    -DBUILD_EXAMPLES=OFF -DBUILD_GRAPHICAL_EXAMPLES=OFF \
-    -DBUILD_PYTHON_BINDINGS=OFF -DBUILD_WITH_CUDA=OFF
-cmake --build build -j "$BUILD_JOBS"
-cmake --install build
-cd /var/cache/edge-build/Livox-SDK2
-git-clone https://github.com/Livox-SDK/Livox-SDK2.git "$LIVOX_SDK2_COMMIT" "$LIVOX_SDK2_COMMIT"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j "$BUILD_JOBS"
-cmake --install build
-ldconfig
-BUILD
+COPY src/fall_detection_edge/deployment/sensor-sdk-install.sh /usr/local/lib/sensor-sdk-install.sh
+RUN bash /usr/local/lib/sensor-sdk-install.sh
 WORKDIR /opt/edge_ws
 RUN --mount=type=cache,id=edge-edgerm-sources-v1,target=/var/cache/edge-build,sharing=locked <<'BUILD'
 source /usr/local/lib/edge-build-tools.sh
@@ -185,9 +171,9 @@ EDGE_CMAKE_ARGS=(-DROS_EDITION=ROS2 -DDISTRO_ROS=jazzy)
 colcon-build src /opt/edge_ws/install realsense2_camera livox_ros_driver2
 BUILD
 
-COPY hailo-runtime-tools.sh /usr/local/lib/edge-hailo-runtime-tools.sh
+COPY src/fall_detection_edge/deployment/hailo-runtime-tools.sh /usr/local/lib/edge-hailo-runtime-tools.sh
 RUN source /usr/local/lib/edge-hailo-runtime-tools.sh && install-hailort
-COPY models/pose_model.yaml /models/pose_model.yaml
+COPY src/fall_detection_edge/deployment/pose_model.yaml /models/pose_model.yaml
 RUN source /usr/local/lib/edge-hailo-runtime-tools.sh && prepare-pose-model
 COPY src/fall_detection_msgs/ src/fall_detection_msgs/
 COPY src/fall_detection_edge/ src/fall_detection_edge/
@@ -197,7 +183,7 @@ source /usr/local/lib/edge-build-tools.sh
 EDGE_CMAKE_ARGS=(-DROS_EDITION=ROS2 -DDISTRO_ROS=jazzy)
 colcon-build src /opt/edge_ws/install fall_detection_edge
 BUILD
-COPY config/livox/MID360_config.json /opt/edge-config/MID360_config.json
+COPY src/fall_detection_edge/deployment/MID360_config.json /opt/edge-config/MID360_config.json
 COPY --chmod=755 ros_entrypoint.sh /ros_entrypoint.sh
 RUN if ! getent passwd 1000 > /dev/null; then useradd --uid 1000 --create-home --shell /bin/bash edge; fi
 USER 1000:1000

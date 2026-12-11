@@ -14,6 +14,7 @@ def generate_launch_description():
     preprocess = Node(
         package='fall_detection_server', executable='preprocess_node',
         name='preprocess_node', output='screen',
+        parameters=[LaunchConfiguration('params_file')],
     )
     inference = Node(
         package='fall_detection_server', executable='inference_node',

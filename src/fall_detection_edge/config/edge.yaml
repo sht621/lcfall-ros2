@@ -26,6 +26,7 @@ lidar_preprocess_node:
       z_max: 2.0
 frame_publisher_node:
   ros__parameters:
+    synchronized_frame_best_effort: false
     pairs_buffer_size: 10
     poses_buffer_size: 10
     points_buffer_size: 10

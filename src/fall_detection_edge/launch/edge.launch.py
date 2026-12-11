@@ -27,10 +27,14 @@ def make_nodes(context):
         mount = yaml.safe_load(stream)
     if mount['parent_frame'] != 'fall_detection_frame' or mount['child_frame'] == mount['parent_frame']:
         raise ValueError('invalid mounting frame configuration')
-    sync = settings['sync_node']['ros__parameters']
-    pose = settings['pose_estimation_node']['ros__parameters']
     nodes = []
     if enabled(context, 'start_drivers'):
+        sync = settings['sync_node']['ros__parameters']
+        pose = settings['pose_estimation_node']['ros__parameters']
+        livox_config = LaunchConfiguration('livox_config_path').perform(context)
+        if not livox_config:
+            livox_share = get_package_share_directory('livox_ros_driver2')
+            livox_config = os.path.join(livox_share, 'config', 'MID360_config.json')
         nodes += [Node(
             package='realsense2_camera', executable='realsense2_camera_node',
             namespace='camera', name='camera', output='screen', parameters=[{
@@ -45,7 +49,7 @@ def make_nodes(context):
                 'xfer_format': 0, 'multi_topic': 0, 'data_src': 0,
                 'publish_freq': 10.0, 'output_data_type': 0,
                 'frame_id': mount['child_frame'],
-                'user_config_path': LaunchConfiguration('livox_config_path').perform(context),
+                'user_config_path': livox_config,
                 'cmdline_input_bd_code': '',
             }], remappings=[('/livox/lidar', sync['lidar_topic'])])]
     if enabled(context, 'publish_mount_tf'):
@@ -61,7 +65,10 @@ def make_nodes(context):
                 '--roll', str(rotation[0]), '--pitch', str(rotation[1]), '--yaw', str(rotation[2]),
                 '--frame-id', mount['parent_frame'], '--child-frame-id', mount['child_frame'],
             ]))
-    names = ['frame_publisher_node', 'lidar_preprocess_node', 'pose_estimation_node', 'sync_node']
+    names = ['frame_publisher_node', 'lidar_preprocess_node']
+    if enabled(context, 'start_hailo_pose'):
+        names.append('pose_estimation_node')
+    names.append('sync_node')
     bridge_overrides = {}
     if enabled(context, 'enable_bridge'):
         names.append('topic_to_service_bridge_node')
@@ -89,13 +96,13 @@ def make_nodes(context):
 
 def generate_launch_description():
     share = get_package_share_directory('fall_detection_edge')
-    livox_share = get_package_share_directory('livox_ros_driver2')
     return LaunchDescription([
         DeclareLaunchArgument('params_file', default_value=os.path.join(share, 'config', 'edge.yaml')),
         DeclareLaunchArgument('mount_file', default_value=os.path.join(share, 'config', 'mount.yaml')),
-        DeclareLaunchArgument('livox_config_path', default_value=os.environ.get(
-            'LIVOX_CONFIG_PATH', os.path.join(livox_share, 'config', 'MID360_config.json'))),
+        DeclareLaunchArgument('livox_config_path', default_value=os.environ.get('LIVOX_CONFIG_PATH', '')),
         DeclareLaunchArgument('start_drivers', default_value='true'),
+        DeclareLaunchArgument('start_hailo_pose', default_value='true',
+                              description='Start the Hailo pose estimator. Disable for external /pose_frame input.'),
         DeclareLaunchArgument('publish_mount_tf', default_value='true'),
         DeclareLaunchArgument('enable_bridge', default_value='true'),
         DeclareLaunchArgument('use_edgerm', default_value=''),

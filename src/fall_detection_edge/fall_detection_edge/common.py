@@ -8,9 +8,9 @@ from rclpy.clock import Clock, ClockType
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
 
-def internal_qos():
+def internal_qos(reliability=ReliabilityPolicy.RELIABLE):
     return QoSProfile(depth=10, history=HistoryPolicy.KEEP_LAST,
-                      reliability=ReliabilityPolicy.RELIABLE,
+                      reliability=reliability,
                       durability=DurabilityPolicy.VOLATILE)
 
 

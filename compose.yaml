@@ -29,8 +29,8 @@ x-runtime: &runtime
     - ${USB_GID:?Set numeric D455 USB group}
   volumes:
     - ./src/fall_detection_edge/config:/opt/edge-params:ro
-    - ./config/livox/MID360_config.json:/opt/edge-config/MID360_config.json:ro
-    - ./config/fastdds/edge.xml:/opt/edge-config/fastdds.xml:ro
+    - ./src/fall_detection_edge/deployment/MID360_config.json:/opt/edge-config/MID360_config.json:ro
+    - ./src/fall_detection_edge/deployment/fastdds.xml:/opt/edge-config/fastdds.xml:ro
   logging:
     driver: local
 

@@ -2,6 +2,7 @@
 import time
 
 from rclpy.node import Node
+from rclpy.qos import ReliabilityPolicy
 from sensor_msgs.msg import PointCloud2
 from fall_detection_msgs.msg import PoseFrame, SyncPairInfo, SynchronizedFrame
 from .collector import Collector
@@ -21,7 +22,12 @@ class FramePublisherNode(Node):
         # Start with empty volatile state. Source stamps need agree with each
         # other, not necessarily this process's wall clock. Restart the managed
         # pipeline together rather than inventing a source-time epoch fence.
-        self.publisher = self.create_publisher(SynchronizedFrame, '/synchronized_frame', internal_qos())
+        reliability = (ReliabilityPolicy.BEST_EFFORT
+                       if parameter(self, 'synchronized_frame_best_effort', False)
+                       else ReliabilityPolicy.RELIABLE)
+        self.publisher = self.create_publisher(
+            SynchronizedFrame, '/synchronized_frame', internal_qos(reliability),
+        )
         self.collector = Collector(limits, timeout, self.publish,
                                    lambda key, msg: self.console.show(key, msg, True), history)
         self.subscriptions_owned = [
@@ -56,6 +62,7 @@ class FramePublisherNode(Node):
 
     def publish(self, pose, points):
         self.publisher.publish(SynchronizedFrame(pose=pose, points=points))
+        self.get_logger().debug(f'SynchronizedFrame sent rgb_stamp_ns={stamp_ns(pose.header.stamp)}')
         self.console.show('ok', 'SynchronizedFrame published (exact original stamp pair)')
 
 
