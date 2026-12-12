@@ -33,8 +33,8 @@ RUN apt-get update && \
         -t buildtool -t build -t build_export -t buildtool_export -t exec && \
     rm -rf /var/lib/apt/lists/*
 
-COPY src/fall_detection_server/deployment/gpu-runtime-tools.sh /usr/local/lib/gpu-runtime-tools.sh
-RUN bash /usr/local/lib/gpu-runtime-tools.sh && rm -rf /var/lib/apt/lists/*
+COPY src/fall_detection_server/rosdep/10-gpu-runtime.sh /usr/local/lib/10-gpu-runtime.sh
+RUN bash /usr/local/lib/10-gpu-runtime.sh && rm -rf /var/lib/apt/lists/*
 
 RUN source /opt/ros/jazzy/setup.bash && \
     /usr/bin/python3 /usr/bin/colcon build \

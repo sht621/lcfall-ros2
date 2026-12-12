@@ -1,4 +1,4 @@
-"""Launch sensor drivers, four independent processors and optional service bridge."""
+"""Launch sensor drivers and the edge Topic pipeline."""
 import math
 import os
 
@@ -69,22 +69,8 @@ def make_nodes(context):
     if enabled(context, 'start_hailo_pose'):
         names.append('pose_estimation_node')
     names.append('sync_node')
-    bridge_overrides = {}
-    if enabled(context, 'enable_bridge'):
-        names.append('topic_to_service_bridge_node')
-        # Empty launch arguments preserve the YAML setting. Compose explicitly
-        # selects the mode; these overrides apply only to the bridge process.
-        for name in ('use_edgerm', 'edgerm_verbose'):
-            if LaunchConfiguration(name).perform(context) != '':
-                bridge_overrides[name] = enabled(context, name)
-        for name in ('edgerm_url', 'edgerm_runtime_name', 'service_name'):
-            value = LaunchConfiguration(name).perform(context)
-            if value != '':
-                bridge_overrides[name] = value
     nodes += [Node(package='fall_detection_edge', executable=name, name=name,
-                   parameters=([params_path, bridge_overrides]
-                               if name == 'topic_to_service_bridge_node' else [params_path]),
-                   output='screen') for name in names]
+                   parameters=[params_path], output='screen') for name in names]
     # Required process exits stop the whole pipeline. Restart deliberately after
     # correction, clearing correlation/request state instead of mixing epochs.
     handlers = [RegisterEventHandler(OnProcessExit(
@@ -104,11 +90,5 @@ def generate_launch_description():
         DeclareLaunchArgument('start_hailo_pose', default_value='true',
                               description='Start the Hailo pose estimator. Disable for external /pose_frame input.'),
         DeclareLaunchArgument('publish_mount_tf', default_value='true'),
-        DeclareLaunchArgument('enable_bridge', default_value='true'),
-        DeclareLaunchArgument('use_edgerm', default_value=''),
-        DeclareLaunchArgument('edgerm_url', default_value=''),
-        DeclareLaunchArgument('edgerm_runtime_name', default_value=''),
-        DeclareLaunchArgument('edgerm_verbose', default_value=''),
-        DeclareLaunchArgument('service_name', default_value=''),
         OpaqueFunction(function=make_nodes),
     ])

@@ -12,7 +12,7 @@ HEFのリンクは[公式モデル表](https://github.com/hailo-ai/hailo_model_z
 `54f22e23ee5e161e3b5d8507add82035122f72fa6357b453eb8773c63c0eb4b7`
 これは配布元公開checksumではなく、ユーザー提供の実測値です。Macでは再取得・解析・実行していません。
 
-リポジトリ管理の[pose_model.yaml](../src/fall_detection_edge/deployment/pose_model.yaml)も`/models/pose_model.yaml`へ同梱します。
+リポジトリ管理の[pose_model.yaml](../src/fall_detection_edge/config/pose_model.yaml)も`/models/pose_model.yaml`へ同梱します。
 **ユーザー提供の実HEFメタデータと固定コミットの前後処理ソースへの静的照合を完了**し、
 `verified_for_hef: true`としました。これはmanifestによる起動拒否を解除する設定であり、
 推論の動作・精度・性能を検証済みとするものではありません。
@@ -25,7 +25,7 @@ Model ZooのGit tag名は`v2.18`、解決したcommitは
 
 | 項目 | 確認できた公開仕様 | 現在の対応・限界 |
 |---|---|---|
-| 入出力 | ユーザー実測はHAILO8、入力yolov8m_pose/input_layer1、UINT8 NHWC 640×640×3。9出力名と形状は[manifest](../src/fall_detection_edge/deployment/pose_model.yaml)に記載 | HailoBackendは出力名集合と各HWC形状をrawデコーダで照合。batch=1、出力は逆量子化FLOAT32を維持 |
+| 入出力 | ユーザー実測はHAILO8、入力yolov8m_pose/input_layer1、UINT8 NHWC 640×640×3。9出力名と形状は[manifest](../src/fall_detection_edge/config/pose_model.yaml)に記載 | HailoBackendは出力名集合と各HWC形状をrawデコーダで照合。batch=1、出力は逆量子化FLOAT32を維持 |
 | 正規化・量子化 | 実測入力scale=1/zero point=0、boxes/scores UINT8、keypoints UINT16。[ALLS](https://github.com/hailo-ai/hailo_model_zoo/blob/dc402c7ae70149c516324ef9ddff32d27609ae06/hailo_model_zoo/cfg/alls/generic/yolov8m_pose.alls)はネット内255除算、人物scoreへsigmoid | 入力はquantized UINT8の恒等スケール。出力quantized=false/FLOAT32でHailoRTが逆量子化。人物scoreへ二重sigmoidしない |
 | 前処理 | [公式pose前処理](https://github.com/hailo-ai/hailo_model_zoo/blob/dc402c7ae70149c516324ef9ddff32d27609ae06/hailo_model_zoo/core/preprocessing/pose_preprocessing.py)の中央letterbox、padding=114、寸法切捨て、縮小INTER_AREA/拡大INTER_LINEAR | pose_processing.prepareを同じ処理へ修正。実リサイズ寸法とpaddingから元RGB座標へ復元。1280×720→640×360＋上下140画素 |
 | 姿勢復元 | [公式後処理](https://github.com/hailo-ai/hailo_model_zoo/blob/dc402c7ae70149c516324ef9ddff32d27609ae06/hailo_model_zoo/core/postprocessing/pose_estimation_postprocessing.py)はDFL 16 bins、stride 32/16/8、17組のxy/score、joint scoreへsigmoid | max減算の安定softmaxでDFL期待値を復元。XY=(2×raw+grid)×stride、joint scoreへ安定sigmoid。低scoreを欠損化しない |

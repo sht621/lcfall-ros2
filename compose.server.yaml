@@ -1,7 +1,7 @@
 services:
   server:
     platform: linux/amd64
-    image: fall-detection-server:jazzy-cu128
+    image: ${SERVER_IMAGE:-fall-detection-server:jazzy-cu128}
     build:
       context: .
       dockerfile: Dockerfile.server
@@ -17,12 +17,18 @@ services:
       RMW_IMPLEMENTATION: rmw_fastrtps_cpp
     volumes:
       - type: bind
+        source: ${SERVER_PARAMS_FILE:-./src/fall_detection_server/config/server.yaml}
+        target: /opt/server-params.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
         source: ./data/checkpoints
         target: /data/checkpoints
         read_only: true
         bind:
           create_host_path: false
-    command: ["ros2", "launch", "fall_detection_server", "server.launch.py"]
+    command: ["ros2", "launch", "fall_detection_server", "server.launch.py", "params_file:=/opt/server-params.yaml"]
     deploy:
       resources:
         reservations:

@@ -26,9 +26,9 @@ RUN test "$(dpkg --print-architecture)" = arm64 && \
     ros-jazzy-pcl-conversions ros-jazzy-diagnostic-updater ros-jazzy-image-transport \
     ros-jazzy-camera-info-manager ros-jazzy-rosidl-default-generators \
     ros-jazzy-ament-cmake-auto ros-jazzy-rclcpp-components ros-jazzy-rclcpp-action \
-    ros-jazzy-rosbag2 ros-jazzy-nav-msgs && apt-get clean
+    ros-jazzy-rosbag2 ros-jazzy-nav-msgs ros-jazzy-ros2launch && apt-get clean
 
-COPY src/fall_detection_edge/deployment/sensor-sdk-install.sh /usr/local/lib/sensor-sdk-install.sh
+COPY src/fall_detection_edge/rosdep/sensor-sdk-install.sh /usr/local/lib/sensor-sdk-install.sh
 RUN bash /usr/local/lib/sensor-sdk-install.sh
 
 COPY docker/build-tools.sh /usr/local/lib/edge-build-tools.sh
@@ -44,9 +44,9 @@ git-clone https://github.com/Livox-SDK/livox_ros_driver2.git "$LIVOX_DRIVER_COMM
 cp -a . /opt/edge_ws/src/livox_ros_driver2
 cp /opt/edge_ws/src/livox_ros_driver2/package_ROS2.xml /opt/edge_ws/src/livox_ros_driver2/package.xml
 BUILD
-COPY src/fall_detection_edge/deployment/hailo-runtime-tools.sh /usr/local/lib/edge-hailo-runtime-tools.sh
+COPY src/fall_detection_edge/rosdep/hailo-runtime-tools.sh /usr/local/lib/edge-hailo-runtime-tools.sh
 RUN source /usr/local/lib/edge-hailo-runtime-tools.sh && install-hailort
-COPY src/fall_detection_edge/deployment/pose_model.yaml /models/pose_model.yaml
+COPY src/fall_detection_edge/config/pose_model.yaml /models/pose_model.yaml
 RUN source /usr/local/lib/edge-hailo-runtime-tools.sh && prepare-pose-model
 COPY src/fall_detection_msgs/ src/fall_detection_msgs/
 COPY src/fall_detection_edge/ src/fall_detection_edge/
@@ -56,11 +56,11 @@ source /usr/local/lib/edge-build-tools.sh
 EDGE_CMAKE_ARGS=(-DROS_EDITION=ROS2 -DDISTRO_ROS=jazzy)
 colcon-build src /opt/edge_ws/install realsense2_camera livox_ros_driver2 fall_detection_edge
 BUILD
-COPY src/fall_detection_edge/deployment/MID360_config.json /opt/edge-config/MID360_config.json
+COPY src/fall_detection_edge/config/MID360_config.json /opt/edge-config/MID360_config.json
 COPY --chmod=755 ros_entrypoint.sh /ros_entrypoint.sh
 RUN if ! getent passwd 1000 > /dev/null; then useradd --uid 1000 --create-home --shell /bin/bash edge; fi
 USER 1000:1000
 ENV XDG_CACHE_HOME=/tmp/edge-cache ROS_LOG_DIR=/tmp/ros-logs \
     LIVOX_CONFIG_PATH=/opt/edge-config/MID360_config.json
 ENTRYPOINT ["/ros_entrypoint.sh"]
-CMD ["ros2", "launch", "fall_detection_edge", "edge.launch.py", "use_edgerm:=false"]
+CMD ["ros2", "launch", "fall_detection_edge", "edge.launch.py"]

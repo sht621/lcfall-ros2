@@ -27,18 +27,11 @@ lidar_preprocess_node:
 frame_publisher_node:
   ros__parameters:
     synchronized_frame_best_effort: false
+    use_edgerm: false
+    edgerm_url: ''
+    edgerm_runtime_name: ''
     pairs_buffer_size: 10
     poses_buffer_size: 10
     points_buffer_size: 10
     pending_timeout_sec: 1.0
     duplicate_history_size: 256  # implementation initial value, key history only
-topic_to_service_bridge_node:
-  ros__parameters:
-    use_edgerm: false  # Compose selects false for edge, true for edge-edgerm
-    edgerm_url: ''           # REQUIRED for current EdgeRM transport
-    edgerm_runtime_name: ''  # REQUIRED; must match server
-    edgerm_verbose: false
-    service_name: /send_synchronized_frame  # implementation initial value; configure EdgeRM endpoint
-    max_in_flight_requests: 2
-    pending_buffer_size: 1
-    request_timeout_sec: 0.5

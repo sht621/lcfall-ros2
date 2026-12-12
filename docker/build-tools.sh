@@ -26,22 +26,6 @@ git-clone() (
     # An empty credential helper also applies to git processes started for submodules.
     export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=''
     export GIT_ASKPASS=/bin/false
-    if [[ -s /run/secrets/github-access-token ]]; then
-        # Dockerfile.edgerm mounts this directory as tmpfs. The script contains
-        # only the secret path, never its contents; it is not written to a layer.
-        [[ -d /run/edge-auth ]] || { echo 'Missing authentication tmpfs' >&2; exit 1; }
-        cat > /run/edge-auth/askpass <<'ASKPASS'
-#!/bin/sh
-set +x
-case "$1" in
-  *Username*) printf '%s\n' x-access-token ;;
-  *Password*) cat /run/secrets/github-access-token ;;
-  *) exit 1 ;;
-esac
-ASKPASS
-        chmod 700 /run/edge-auth/askpass
-        export GIT_ASKPASS=/run/edge-auth/askpass
-    fi
     if [[ ! -d .git ]]; then
         git init --quiet .
         git remote add origin "$repository"
@@ -87,7 +71,7 @@ colcon-build() (
     export CMAKE_BUILD_PARALLEL_LEVEL="${BUILD_JOBS:-1}"
     export MAKEFLAGS="-j${BUILD_JOBS:-1}"
     # packages-up-to includes source dependencies; packages-select would omit
-    # them when building the patched ROS underlay or our message package.
+    # them when building the driver and message packages.
     PYTHONWARNINGS=ignore:pkg_resources:DeprecationWarning \
     colcon build --base-paths "$base_path" --merge-install \
         --install-base "$install_base" --executor sequential \

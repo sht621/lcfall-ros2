@@ -17,6 +17,15 @@ class PreprocessNode(Node):
         self._height = self.declare_parameter('image_height', 480).value
         if self._width <= 0 or self._height <= 0:
             raise ValueError('image_width and image_height must be positive')
+        use_edgerm = self.declare_parameter('use_edgerm', False).value
+        url = self.declare_parameter('edgerm_url', '').value.strip()
+        runtime = self.declare_parameter('edgerm_runtime_name', '').value.strip()
+        subscription_options = {}
+        if use_edgerm:
+            if not url or not runtime:
+                raise ValueError('EdgeRM requires edgerm_url and edgerm_runtime_name')
+            from rmw_edgerm.middleware import Middleware
+            subscription_options['middleware'] = Middleware(url, runtime)
         qos = QoSProfile(
             depth=10, history=HistoryPolicy.KEEP_LAST,
             reliability=ReliabilityPolicy.RELIABLE,
@@ -31,6 +40,7 @@ class PreprocessNode(Node):
             )
         self._sub = self.create_subscription(
             SynchronizedFrame, '/synchronized_frame', self._callback, boundary_qos,
+            **subscription_options,
         )
 
     def _callback(self, msg):

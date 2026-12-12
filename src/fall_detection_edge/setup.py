@@ -21,7 +21,7 @@ setup(
     entry_points={'console_scripts': [
         f'{name} = {package_name}.{name}:main' for name in (
             'sync_node', 'lidar_preprocess_node', 'pose_estimation_node',
-            'frame_publisher_node', 'topic_to_service_bridge_node',
+            'frame_publisher_node',
         )
     ]},
 )

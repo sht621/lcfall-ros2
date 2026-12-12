@@ -30,7 +30,7 @@
 
 ## 反映した修正
 
-- `src/fall_detection_edge/deployment/fastdds.xml`: UDPv4とSHMを明示し、参加者ごとのsegment_sizeを16777216 bytesとする。Discoveryと同一ホスト外のUDP通信を維持。独自Publisher/Subscriber QoSを定義しない。
+- `src/fall_detection_edge/config/fastdds.xml`: UDPv4とSHMを明示し、参加者ごとのsegment_sizeを16777216 bytesとする。Discoveryと同一ホスト外のUDP通信を維持。独自Publisher/Subscriber QoSを定義しない。
 - `compose.yaml`: FASTRTPS_DEFAULT_PROFILES_FILEを指定しXMLをreadonly bind mount。参加者ごとに領域が作られるため、コンテナのshm_sizeを256mへ拡大。7参加者の実ファイルと/dev/shm使用量約119MiB/256MiBを確認。
 - 640×480/30fps/RGB8、ATS queue10/slop0.0167秒、内部Reliable/Depth10/Volatile、集約各10件/1秒、HEF、ROI/TF、msg/srvは変更していない。
 - Compose共通runtimeに適用する記述なのでEdgeRMサービスにも同設定が渡るが、EdgeRM版の起動・性能は今回未検証。

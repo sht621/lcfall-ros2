@@ -164,7 +164,7 @@ HailoRTのdeb/wheelとYOLOv8m-Pose HEFはビルド時に自動取得し、manife
 | Python wheel | 上記4.23.0 cp312 ARM64 HTTPS URLからビルド中に取得 | 実metadata/ELF依存は静的確認済み。libhailort/NumPyの実行ABIは未検証 |
 | ホストPCIe driver/FW | ユーザー確認済み4.23.0を維持 | ホスト変更・コンテナへのkernel driver導入は行わない |
 | YOLOv8m-Pose HEF | 次項の公式v2.18.0 Hailo-8モデルURLから自動取得 | `/models/yolov8m_pose.hef`。Pi実測のSHA256を固定し、ビルド時不一致で停止 |
-| manifest | リポジトリ管理の`src/fall_detection_edge/deployment/pose_model.yaml`をCOPY | `/models/pose_model.yaml`。実HEFメタデータ・公式前後処理・実装を静的照合済み。推論成功の保証ではない |
+| manifest | リポジトリ管理の`src/fall_detection_edge/config/pose_model.yaml`をCOPY | `/models/pose_model.yaml`。実HEFメタデータ・公式前後処理・実装を静的照合済み。推論成功の保証ではない |
 
 GStreamer/TAPPASのPython `hailo`モジュールと、今回の`hailo_platform`を混同しない。TAPPAS導入はこの直接HailoRT経路の必須条件として追加しない。
 

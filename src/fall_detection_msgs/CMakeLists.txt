@@ -12,7 +12,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SynchronizedFrame.msg"
   "msg/PreprocessedFrame.msg"
   "msg/FallDetectionResult.msg"
-  "srv/SendSynchronizedFrame.srv"
   DEPENDENCIES builtin_interfaces std_msgs sensor_msgs
 )
 ament_export_dependencies(rosidl_default_runtime)

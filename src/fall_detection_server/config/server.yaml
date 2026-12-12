@@ -2,6 +2,9 @@
   ros__parameters:
     image_width: 640
     image_height: 480
+    use_edgerm: false
+    edgerm_url: ''
+    edgerm_runtime_name: ''
 preprocess_node:
   ros__parameters:
     synchronized_frame_best_effort: false

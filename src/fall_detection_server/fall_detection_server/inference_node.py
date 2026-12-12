@@ -111,6 +111,16 @@ class InferenceNode(Node):
             raise ValueError("inference_stride must be positive")
         self._buffer: RingBuffer[FrameData] = RingBuffer(self.WINDOW_SIZE)
 
+        use_edgerm = self.declare_parameter("use_edgerm", False).value
+        url = self.declare_parameter("edgerm_url", "").value.strip()
+        runtime = self.declare_parameter("edgerm_runtime_name", "").value.strip()
+        publisher_options = {}
+        if use_edgerm:
+            if not url or not runtime:
+                raise ValueError("EdgeRM requires edgerm_url and edgerm_runtime_name")
+            from rmw_edgerm.middleware import Middleware
+            publisher_options["middleware"] = Middleware(url, runtime)
+
         # ==============================================================
         # 推論モデル
         # ==============================================================
@@ -135,6 +145,7 @@ class InferenceNode(Node):
             FallDetectionResult,
             "/fall_detection/result",
             qos,
+            **publisher_options,
         )
 
         self.get_logger().info(

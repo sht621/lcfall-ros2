@@ -4,7 +4,7 @@ import time
 from rclpy.node import Node
 from rclpy.qos import ReliabilityPolicy
 from sensor_msgs.msg import PointCloud2
-from fall_detection_msgs.msg import PoseFrame, SyncPairInfo, SynchronizedFrame
+from fall_detection_msgs.msg import FallDetectionResult, PoseFrame, SyncPairInfo, SynchronizedFrame
 from .collector import Collector
 from .common import Console, internal_qos, parameter, positive, run, stamp_ns, steady_timer
 
@@ -25,8 +25,22 @@ class FramePublisherNode(Node):
         reliability = (ReliabilityPolicy.BEST_EFFORT
                        if parameter(self, 'synchronized_frame_best_effort', False)
                        else ReliabilityPolicy.RELIABLE)
+        use_edgerm = parameter(self, 'use_edgerm', False)
+        url = parameter(self, 'edgerm_url', '').strip()
+        runtime = parameter(self, 'edgerm_runtime_name', '').strip()
+        topic_options = {}
+        if use_edgerm:
+            if not url or not runtime:
+                raise ValueError('EdgeRM requires edgerm_url and edgerm_runtime_name')
+            from rmw_edgerm.middleware import Middleware
+            topic_options['middleware'] = Middleware(url, runtime)
         self.publisher = self.create_publisher(
             SynchronizedFrame, '/synchronized_frame', internal_qos(reliability),
+            **topic_options,
+        )
+        self.result_subscription = self.create_subscription(
+            FallDetectionResult, '/fall_detection/result', self.show_result, internal_qos(),
+            **topic_options,
         )
         self.collector = Collector(limits, timeout, self.publish,
                                    lambda key, msg: self.console.show(key, msg, True), history)
@@ -59,6 +73,15 @@ class FramePublisherNode(Node):
 
     def expire(self):
         self.collector.expire(time.monotonic())
+
+    def show_result(self, msg):
+        stamp = msg.header.stamp
+        label = 'FALLING' if msg.prediction else 'NORMAL'
+        print(
+            f'Fall detection result: {label} confidence={msg.confidence:.6f} '
+            f'rgb_stamp={stamp.sec}.{stamp.nanosec:09d}',
+            flush=True,
+        )
 
     def publish(self, pose, points):
         self.publisher.publish(SynchronizedFrame(pose=pose, points=points))

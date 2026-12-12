@@ -251,3 +251,14 @@
 - エッジとサーバの `rosdep/` に実行可能フックを追加。単独の `exec` 工程のみを受け付け、arm64/amd64で配備を選択する。3パッケージだけを取得側のディレクトリ構成へコピーし、代替コマンドによる試験で作業ディレクトリに依存しない呼び出し、build工程のスキップ、アーキテクチャ選択、失敗伝播を確認。Piの依存導入とEdgeRMのビルドは実行していない。
 - 新しい参照で `Dockerfile.server` から `fall-detection-server:package-deployment-validation` を構築。3パッケージのビルド・インストール、rosdep、pip check、前処理テスト9件、CUDA演算・MMCV CUDA NMS・Heatmap生成に成功。イメージ内でGPUスクリプトの一致、同梱資産とフックの実行権限を確認した。
 - 記録RGB・LiDARと同stampの合成PoseFrameを約10 Hzで再生し、Reliable・Best Effortとも同期・非空ROI・送受信・前処理各99件、欠落・重複・順序変化0件、3チェックポイントを用いたCUDA推論・結果配信各5件を確認。元RGB stampを保持。ログは `/tmp/lcfall-package-deployment-*.log`。提供元対象版の実行時引数、最終段の依存継承、Topic通信は移行時の確認項目。
+
+## 実ノードのEdgeRM Topic選択（2026-12-12）
+
+- 提供元のローカルソースとTopic例を読み取り、`frame_publisher_node` と `preprocess_node` の `/synchronized_frame` 端点に `middleware=Middleware(url, runtime)` を指定できるようにした。ノード起動時の `use_edgerm`、`edgerm_url`、`edgerm_runtime_name` で選択し、既定はDDS。旧ServiceブリッジはlaunchとComposeで既定無効。提供元のシリアライザは変更していない。
+- 通常ROSで3パッケージのビルド、pip check、前処理テスト9件に成功。EdgeRM設定の不足・モジュール不在で両ノードが明示的エラーで終了し、エッジの既定launchで旧Serviceブリッジが起動しないことを確認。記録RGB・LiDARと合成PoseFrameでReliable・Best Effortとも送受信・前処理99件、欠落・重複・順序変化0件、CUDA推論・結果配信各5件。EdgeRMのビルドと実通信・既知不具合の再現は未実施。ログは `/tmp/lcfall-topic-*.log`。
+
+## Topic往復と配備構成の整理（2026-12-12）
+
+- GPUの `inference_node` が結果PublisherにEdgeRMを指定できるようにし、エッジの既存 `frame_publisher_node` に結果Subscriberと標準出力を追加。サーバの設定は前処理と推論に共通適用。既定はDDSで、同期・前処理・推論処理を維持。
+- 現行アプリから旧Serviceブリッジと未参照のsrvを削除。ローカル独自EdgeRM Dockerfile・Composeプロファイルを廃止し、提供元のビルドと既存Compose・launchで運用する。依存処理を `rosdep/`、Pi設定を `config/` に集約し、GPUのフックと導入スクリプトを統合。両パッケージに `ros2launch` を宣言した。
+- Dockerイメージをビルドせず、既存の通常ROSイメージ内で別インストール先にcolconビルド。rosdep、pip check、前処理テスト9件、既存の両launchで結果端点まで確認。ReliableとBest Effortとも送受信99件、欠落・重複・順序変化0件。CUDA推論結果5件すべてについてエッジ標準出力の判定・信頼度・元RGB stampを照合。ログは `/tmp/lcfall-roundtrip-*.log`。提供元のコード変更、EdgeRM実通信、EdgeRM環境のCUDA推論は未実施。
