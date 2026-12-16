@@ -9,54 +9,49 @@ ARG LIVOX_SDK2_COMMIT
 ARG LIVOX_DRIVER_COMMIT
 ARG BUILD_JOBS=1
 ENV PYTHONUNBUFFERED=1 \
-    ROS_INSTALL_BASE=/opt/ros/jazzy WORKSPACE_DIRECTORY=/opt/edge_ws \
     LD_LIBRARY_PATH=/usr/local/lib \
     CMAKE_PREFIX_PATH=/usr/local \
     RCUTILS_LOGGING_USE_STDOUT=1 \
     RCUTILS_LOGGING_BUFFERED_STREAM=1
+WORKDIR /opt/edge_ws
 RUN test "$(dpkg --print-architecture)" = arm64 && \
-    apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl git cmake build-essential pkg-config python3-pip python3-dev \
-    python3-colcon-common-extensions python3-numpy python3-opencv python3-yaml \
-    python3-packaging python3-argcomplete python3-contextlib2 python3-future python3-netaddr python3-netifaces \
-    libusb-1.0-0-dev libudev-dev libssl-dev libcurl4-openssl-dev \
-    libgl1-mesa-dev libglfw3-dev libopencv-dev libpcl-dev libapr1-dev rapidjson-dev \
-    ros-jazzy-cv-bridge ros-jazzy-message-filters ros-jazzy-tf2-ros \
-    ros-jazzy-tf2-ros-py ros-jazzy-tf2-eigen ros-jazzy-tf2-geometry-msgs \
-    ros-jazzy-pcl-conversions ros-jazzy-diagnostic-updater ros-jazzy-image-transport \
-    ros-jazzy-camera-info-manager ros-jazzy-rosidl-default-generators \
-    ros-jazzy-ament-cmake-auto ros-jazzy-rclcpp-components ros-jazzy-rclcpp-action \
-    ros-jazzy-rosbag2 ros-jazzy-nav-msgs ros-jazzy-ros2launch && apt-get clean
-
-COPY src/fall_detection_edge/rosdep/sensor-sdk-install.sh /usr/local/lib/sensor-sdk-install.sh
-RUN bash /usr/local/lib/sensor-sdk-install.sh
+    apt-get update && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates curl git python3-colcon-common-extensions python3-dev python3-pip python3-rosdep
 
 COPY docker/build-tools.sh /usr/local/lib/edge-build-tools.sh
-WORKDIR /opt/edge_ws
-RUN --mount=type=cache,id=edge-standard-sources-v1,target=/var/cache/edge-build,sharing=locked <<'BUILD'
+RUN <<'BUILD'
 source /usr/local/lib/edge-build-tools.sh
-mkdir -p /var/cache/edge-build/realsense-ros /var/cache/edge-build/livox_ros_driver2 src
-cd /var/cache/edge-build/realsense-ros
-git-clone https://github.com/realsenseai/realsense-ros.git "$REALSENSE_ROS_COMMIT" "$REALSENSE_ROS_COMMIT"
-cp -a . /opt/edge_ws/src/realsense-ros
-cd /var/cache/edge-build/livox_ros_driver2
-git-clone https://github.com/Livox-SDK/livox_ros_driver2.git "$LIVOX_DRIVER_COMMIT" "$LIVOX_DRIVER_COMMIT"
-cp -a . /opt/edge_ws/src/livox_ros_driver2
-cp /opt/edge_ws/src/livox_ros_driver2/package_ROS2.xml /opt/edge_ws/src/livox_ros_driver2/package.xml
+mkdir -p src
+fetch-driver https://github.com/realsenseai/realsense-ros.git "$REALSENSE_ROS_COMMIT" src/realsense-ros
+fetch-driver https://github.com/Livox-SDK/livox_ros_driver2.git "$LIVOX_DRIVER_COMMIT" src/livox_ros_driver2
+cp src/livox_ros_driver2/package_ROS2.xml src/livox_ros_driver2/package.xml
 BUILD
-COPY src/fall_detection_edge/rosdep/hailo-runtime-tools.sh /usr/local/lib/edge-hailo-runtime-tools.sh
-RUN source /usr/local/lib/edge-hailo-runtime-tools.sh && install-hailort
-COPY src/fall_detection_edge/config/pose_model.yaml /models/pose_model.yaml
-RUN source /usr/local/lib/edge-hailo-runtime-tools.sh && prepare-pose-model
 COPY src/fall_detection_msgs/ src/fall_detection_msgs/
 COPY src/fall_detection_edge/ src/fall_detection_edge/
+RUN <<'DEPS'
+source /opt/ros/jazzy/setup.bash
+if [[ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]]; then rosdep init; fi
+rosdep update --rosdistro jazzy
+# RealSense 4.56.4 requires these directly in CMake but omits them from package.xml.
+apt-get install -y --no-install-recommends libopencv-dev ros-jazzy-rclcpp-action
+# The project supplies its RSUSB build of librealsense through the shared hook.
+rosdep install --ignore-src --rosdistro jazzy -y \
+    -t buildtool -t build -t build_export -t buildtool_export -t exec \
+    --skip-keys librealsense2 \
+    --from-paths src/fall_detection_msgs src/fall_detection_edge src/livox_ros_driver2 \
+    src/realsense-ros/realsense2_camera src/realsense-ros/realsense2_camera_msgs
+bash src/fall_detection_edge/rosdep/10-edge-deps.sh exec
+apt-get clean
+DEPS
 RUN <<'BUILD'
 source /opt/ros/jazzy/setup.bash
-source /usr/local/lib/edge-build-tools.sh
-EDGE_CMAKE_ARGS=(-DROS_EDITION=ROS2 -DDISTRO_ROS=jazzy)
-colcon-build src /opt/edge_ws/install realsense2_camera livox_ros_driver2 fall_detection_edge
+export CMAKE_BUILD_PARALLEL_LEVEL="$BUILD_JOBS" MAKEFLAGS="-j$BUILD_JOBS"
+colcon build --base-paths src --merge-install --executor sequential \
+    --packages-up-to realsense2_camera livox_ros_driver2 fall_detection_edge \
+    --catkin-skip-building-tests \
+    --cmake-args -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DROS_EDITION=ROS2 -DDISTRO_ROS=jazzy
 BUILD
-COPY src/fall_detection_edge/config/MID360_config.json /opt/edge-config/MID360_config.json
 COPY --chmod=755 ros_entrypoint.sh /ros_entrypoint.sh
 RUN if ! getent passwd 1000 > /dev/null; then useradd --uid 1000 --create-home --shell /bin/bash edge; fi
 USER 1000:1000

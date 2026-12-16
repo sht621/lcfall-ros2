@@ -1,5 +1,16 @@
 # エッジ実装進捗
 
+## 依存導入の簡素化（2026-12-12）
+
+- GPU用フックは公式APTの `cuda-toolkit-12-8` を使用する。クリーンNobleの比較ビルドでToolkit 12.8.2、MMCV CUDA拡張、前処理テスト9件、Reliable・Best Effort各99件の入力と5件の実推論結果を確認した。MMAction2はpipのGit editable指定で導入できることを別コンテナで確認した。
+- Pi用フックのHailoRTは、同じユーザー空間ファイルをdebから直接抽出し、wheelを公式URLからpipで取得する。対象35ファイルのハッシュと主要ファイルのモードを照合した。Pi・EdgeRMのイメージビルドと実機動作は未検証。
+- CUDAの診断用オプションとパスの手動設定を削除した。APTが選ぶ `/usr/local/cuda` からPyTorchのCUDA拡張をコンパイルし、GPUでロードできることを確認した。decordの再梱包、`pip check`、Livoxドライバの固定SHA取得も個別に再確認した。
+
+## Piイメージの依存解決（2026-12-12）
+
+- 通常ROS版は自作パッケージとドライバのmanifestをrosdepで解決する。RealSenseのmanifestにないCMake依存はAPTで指定し、RSUSBが無効なJazzy配布SDKの代わりに固定済みRSUSB版を構築する。Livoxは公式Jazzy手順のソース構築を使う。
+- 両リポジトリのPi用フックを同じ内容にそろえた。DockerビルドとPi実機検証は未実施。EdgeRM実機向けは、提供元の依存解決で標準版librealsenseが混入せず、RSUSB版にリンクすることを確認する。
+
 ## オフロード通信量の簡易比較（2026-11-10）
 
 - 実装/設計変更なしでCLI hz/bwを各約20秒測定。圧縮プラグイン未導入のため既存OpenCVの一時Publisher（JPEG品質90）を使用し、終了済み。

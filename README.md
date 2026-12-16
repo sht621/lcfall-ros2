@@ -63,7 +63,7 @@ manifestはユーザー提供のPi実HEF解析結果（UINT8 NHWC入力、9 raw�
 
 標準Composeから`./models:/models:ro`を撤去し、イメージ内ファイルを使用します。`hef_path=/models/yolov8m_pose.hef`、`model_manifest=/models/pose_model.yaml`、`PYTHONPATH=/models`は維持します。将来の差替えは明示的なCompose overrideまたはイメージ変更で行えます。
 
-RealSenseの取得先は正式な`realsenseai/librealsense` / `realsenseai/realsense-ros`です。選定済みの固定SHAは維持しています。RealSenseのCMake必須依存`rclcpp_action`とLivoxの宣言済み実行時依存`rosbag2`は、通常版では公式ROS deb、EdgeRM版では選択した改変ROSのソースから準備する構成です。録画処理を起動する変更ではありません。
+通常ROSのPiイメージは、自作パッケージとセンサドライバの`package.xml`を起点にrosdepで依存を導入します。RealSense 4.56.4のCMakeが直接要求するOpenCV開発ファイルと`rclcpp_action`は、同版のmanifestに記載がないためAPTで指定します。公式Jazzy版librealsenseはRSUSBを有効にしていないため、PiのDockerfileではこのキーだけrosdepから除外し、固定版をRSUSB有効で構築します。[Jazzyのビルド定義](https://github.com/ros2-gbp/librealsense2-release/blob/debian/jazzy/noble/librealsense2/debian/rules)
 
 Livox SDK2は上流のUbuntu 24.04ビルド修正済みcommit `68ae1e1dc77f61f03c95d7c2809831e198d0aedd`（SDK内表記1.3.3）へ固定し、Driver 1.2.6は維持します。既存`.env`を使う場合も`LIVOX_SDK2_COMMIT`を更新してください。SDKへのローカルパッチや強制includeオプションは追加していません。DriverのAPI・ライブラリ配置と静的に整合しますが、ビルド・実通信は未検証です。
 
@@ -110,27 +110,15 @@ PiではRealSense・LivoxのROSドライバを事前に配置し、下記の準�
 
 ## 共通補助スクリプトと実行設定
 
-特殊依存の導入ファイルは各パッケージの `rosdep/`、固定コミットと実行時設定はエッジの `config/` に置きます。PiのSDK・HailoRT用スクリプトは実行権限を付けず、Piフックから呼びます。GPU側は `10-gpu-runtime.sh` がフックと導入処理を兼ねます。
+PiのSDK・HailoRT・HEFは [10-edge-deps.sh](src/fall_detection_edge/rosdep/10-edge-deps.sh) で導入します。通常ROSのPi用DockerfileとEdgeRMのrosdepがAPTインデックスを更新した後、同じフックを呼びます。Livox公式のJazzy手順はSDKとドライバをソースから構築します。HailoRT wheelの依存はAPTでそろえ、wheel本体を `pip --no-index` で導入します。HEFはSHA256を照合します。[LivoxのJazzy導入手順](https://github.com/Livox-SDK/livox_ros_driver2/tree/1.2.6)
 
-[sensor-sdk-install.sh](src/fall_detection_edge/rosdep/sensor-sdk-install.sh)は、Pi向けDockerfileから `bash /usr/local/lib/sensor-sdk-install.sh` で実行します。`LIBREALSENSE_COMMIT`、`LIVOX_SDK2_COMMIT`、`BUILD_JOBS` を受け取り、固定commitからlibrealsense、Livox SDK2の順に構築して `/usr/local` に導入します。毎回新しい作業ディレクトリを使い、終了時に削除します。取得・固定commitのcheckout・ビルド・インストールの失敗時は処理を中止します。再試行はイメージのビルド段から実行してください。
-
-[build-tools.sh](docker/build-tools.sh)は既存のローカルPi向けDockerfile用の補助です。移行先のROS依存取得・ビルドには提供元の仕組みを使います。
-
-- `git-clone(repository, ref, commit)`は専用BuildKitソースキャッシュ内で固定commit・submoduleを取得し、結果を `/opt/edge-source-locks/` へ記録します。通常ROS版ではROSドライバの取得に使います。
-- `colcon-build(base_path, install_base, targets...)`はテスト無効化、共通CMake設定、逐次パッケージビルドと `BUILD_JOBS` 管理をまとめます。通常ROS版では `--packages-up-to` でROSドライバとアプリを構築します。
-
-Hailo処理は[hailo-runtime-tools.sh](src/fall_detection_edge/rosdep/hailo-runtime-tools.sh)へ分離し、SDK構築・ドライバソース取得の後でCOPY・sourceします。
-
-- `install-hailort()`は4.23.0のdeb/wheelをHTTPSで一時ディレクトリへ取得し、固定版のdebを展開し、互換wheelをpipで導入します。導入後はHailoRTが宣言する実行時のPython依存を確認します。既知のPython依存はaptで用意し、pipは`--no-deps --no-index`で指定wheelだけを導入するため、依存解決でaptのNumPyを置換しません。終了時にダウンロード一時ファイルを削除します。この処理とnative ABI適合は未検証です。
-- `prepare-pose-model()`は固定v2.18.0 Hailo-8 HEFをHTTPSで取得し、取得失敗・指定SHA256不一致で停止します。同梱manifestのフラグ変更やHEFの実行は行いません。
+[build-tools.sh](docker/build-tools.sh)の `fetch-driver` は、ROSドライバの固定コミットをPiイメージへ取得します。通常ROS版のcolconコマンドはDockerfileに記述しています。
 
 HailoRT debは`apt-get install`せず、`dpkg-deb --extract`で一時展開します。ライブラリ・CLI・公開ヘッダ・CMake設定・copyrightだけを配置し、postinstが作る`libhailort.so`リンクを補って`ldconfig`を行います。必要なC/C++実行ライブラリはaptで導入します。systemd unit、サービス実行ファイル、GStreamer pluginは配置しません。現在の単一プロセスVDeviceは公式4.23.0の既定`multi_process_service=false`を使うため、サービス起動を要求しない経路です。
 
 `hailort`はdpkgのインストール済みパッケージとして登録しません。APTでのHailoRT更新・削除を前提とせず、固定版イメージを再ビルドして管理します。CLI/Pythonの動的リンク・非root権限・実推論はPiで未検証です。
 
-通常ROSのPi用Dockerfileでは、センサSDK用スクリプトを `build-tools.sh` より先に、HailoRT用スクリプトをROSドライバの取得後にコピーします。HailoRT用スクリプトの変更は通常版の後段colconに影響します。Piイメージでのキャッシュ再利用は未確認です。[deb内容・省略処理の影響と確認項目](docs/hailort_deb_review.md)を記録しています。
-
-[ros_entrypoint.sh](ros_entrypoint.sh)は通常ROSのPiイメージで使用します。必須のROS setupとworkspace setupの存在を確認し、順に読み込んで`exec "$@"`します。欠けている場合は理由を示して起動を失敗させます。旧`docker/entrypoint.sh`と二重の生成処理は残していません。
+[ros_entrypoint.sh](ros_entrypoint.sh)は通常ROSのPiイメージで使用します。ROSとworkspaceのsetupを読み込み、指定したコマンドを `exec` で実行します。
 
 ComposeはARM64、host network、Hailo/D455実デバイス、数値GID、Livox・パラメータのread-onlyマウント、Domain、tmpfs、一時ログ、停止猶予をYAMLアンカーで共用します。モデルはイメージ内を参照します。`privileged`やGPU runtimeは使用しません。ROS/Launch既定ログは`/tmp` tmpfsです。エッジのDockerログは`local`ドライバに保存し、`max-size`・`max-file`を指定せず標準のローテーション設定を使用します。
 
@@ -187,12 +175,12 @@ QoSの明示指定、モデル読み込み失敗の停止処理を適用しま�
 
 | 項目 | 構成 |
 |---|---|
-| OS / CUDA | linux/amd64、`ubuntu:noble`、NVIDIA公式APTのCUDA 12.8.1開発コンポーネント |
+| OS / CUDA | linux/amd64、`ubuntu:noble`、NVIDIA公式APTの`cuda-toolkit-12-8` |
 | ROS / Python | Jazzy ROS Base（公式APT）、UbuntuのシステムPython 3.12 |
 | PyTorch / TorchVision | 2.11.0 / 0.26.0、公式cu128 index |
 | MMAction2 / MMEngine / MMCV | 1.2.0 / 0.10.7 / 2.1.0 |
 | NumPy / OpenCV | 1.26.4 / opencv-contrib-python 4.9.0.80 |
-| setuptools | 79.0.1（colcon-coreの要求`<80`に適合） |
+| setuptools | UbuntuのAPT版 |
 | その他 | einops、matplotlib、scipy、Pillow、decordおよび上記の依存パッケージ |
 | DDS / 配備 | rmw_fastrtps_cpp、host network、NVIDIA Container Toolkit |
 
@@ -201,10 +189,9 @@ RealSense、Livox、HailoRT、MMPose、RTMDet、ViTPose用環境は導入しま�
 contrib版を先に導入してから、MMEngine 0.10.7を公式Gitタグ`v0.10.7`の
 ソースアーカイブからビルドします。上流のcv2検出処理により別のOpenCV wheelの追加を避けます。
 PyPIの同版sdistは`requirements/runtime.txt`を欠き、再構築時に依存宣言が欠落するため使いません。
-MMAction2は必要な依存を先に入れ、公式v1.2.0の完全なソースから `--no-deps` でeditable導入します。
+MMAction2は公式v1.2.0のソースからeditable導入し、一般のPython依存はpipで解決します。decord 0.6.0は配布wheelの内部タグを修正して先に導入します。
 
-MMCVは公式wheel索引を優先し、適合wheelがなければ同じ2.1.0の公式sdistからCUDA opsを
-ビルドします。調査時点で`cu128/torch2.11/index.html`はHTTP 404でした。
+MMCV 2.1.0はPyPIのsdistからCUDA opsをビルドします。OpenMMLabの `cu128/torch2.11/index.html` がHTTP 404を返し、PyPIに対応するwheelがないためです。
 2026-12-07、PyTorch 2.11 / CUDA 12.8 / Python 3.12でMMCV 2.1.0のCUDA ops付き
 ソースビルドに成功しました。2026-12-11にRTX 5070 TiでCUDA NMSと学習済みモデルのforwardを確認しました。
 失敗時はビルドログを確認し、ソース改変、制約の緩和、mmcv-liteへの置換は行わず対応案を相談します。
@@ -213,9 +200,9 @@ MMCVは公式wheel索引を優先し、適合wheelがなければ同じ2.1.0の�
 
 サーバイメージは`fall_detection_msgs`、`fall_detection_edge`、`fall_detection_server`を同じソースからビルドします。
 ROSとOSの依存は`package.xml`を起点に標準rosdepで解決します。実機ドライバはPiの配備設定から導入するため、GPUビルドにドライバ除外オプションは不要です。
-[gpu-runtime-tools.sh](src/fall_detection_server/rosdep/10-gpu-runtime.sh)はUbuntu 24.04 amd64上で、NVIDIA公式APTからCUDA 12.8.1のコンパイラ・共有ライブラリ・開発ヘッダを導入します。CUDA 12.8の必要ファイルが揃っていれば再利用します。`--cuda-only` ではToolkitだけを導入・検査します。実行時のGPUアクセスには、コンテナ起動時にNVIDIA Container Toolkitが提供するホストドライバが必要です。
+[10-gpu-runtime.sh](src/fall_detection_server/rosdep/10-gpu-runtime.sh)はUbuntu 24.04 amd64上で、NVIDIA公式APTから`cuda-toolkit-12-8`を導入します。12.8系の更新版はAPTが選択します。12.8.2でMMCVのビルドとRTX 5070 Tiの実推論を確認しました。実行時のGPUアクセスには、コンテナ起動時にNVIDIA Container Toolkitが提供するホストドライバが必要です。
 
-Pythonの導入とノード実行には `/usr/bin/python3` を使います。UbuntuのPEP 668マーカーを保持し、イメージ構築中、スクリプトのpip導入コマンドにだけ `--break-system-packages` を指定します。pipの導入先は `/usr/local/lib/python3.12/dist-packages` です。setuptoolsの固定版は `--ignore-installed --no-deps` で導入し、APT管理のsetuptoolsと `pkg_resources` を残します。APT版NumPyが固定版1.26.4を満たす場合は再利用し、Pythonの `cv2` はpipのcontrib版を優先します。colconも同じシステムPythonで実行し、起動時は `server_entrypoint.sh` がROSとワークスペースを読み込みます。
+Pythonの導入とノード実行には `/usr/bin/python3` を使います。UbuntuのPEP 668マーカーを保持し、イメージ構築中、スクリプトのpip導入コマンドにだけ `--break-system-packages` を指定します。pipの導入先は `/usr/local/lib/python3.12/dist-packages` です。setuptoolsとNumPyはAPT版を使い、Pythonの `cv2` はpipのcontrib版を優先します。colconも同じシステムPythonで実行し、起動時は `server_entrypoint.sh` がROSとワークスペースを読み込みます。
 
 EdgeRMの依存フックは、[Pi側の `10-edge-deps.sh`](src/fall_detection_edge/rosdep/10-edge-deps.sh) がARM64、[GPU側の `10-gpu-runtime.sh`](src/fall_detection_server/rosdep/10-gpu-runtime.sh) がamd64の `exec` 工程でだけ動作します。Pi側のフックはSDK・HailoRT・HEFを導入し、Livox JSONとFast DDS XMLを `/opt/edge-config/` に配置します。実機でLivoxを起動するときは `livox_config_path:=/opt/edge-config/MID360_config.json` を指定します。通常ROSのDockerfileは導入本体を直接呼びます。
 

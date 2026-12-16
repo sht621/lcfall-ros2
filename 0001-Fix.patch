@@ -1,0 +1,37 @@
+From 9c5493a71dcb3750d3ef3fb8c2d70d936e1485bd Mon Sep 17 00:00:00 2001
+From: Youichi Ishiwata <i047840@shibaura-it.ac.jp>
+Date: Tue, 15 Dec 2026 10:32:28 +0900
+Subject: [PATCH] Fix
+
+---
+ src/ros2/rmw_edgerm/rmw_edgerm_py/rmw_edgerm/middleware.py | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/ros2/rmw_edgerm/rmw_edgerm_py/rmw_edgerm/middleware.py b/src/ros2/rmw_edgerm/rmw_edgerm_py/rmw_edgerm/middleware.py
+index bdcc0b9..050118a 100644
+--- a/src/ros2/rmw_edgerm/rmw_edgerm_py/rmw_edgerm/middleware.py
++++ b/src/ros2/rmw_edgerm/rmw_edgerm_py/rmw_edgerm/middleware.py
+@@ -65,9 +65,9 @@ class MessagePack:
+             return [bytes([unpacker.unpack()]) for _ in range(length)]
+ 
+         def pack_numpy_array(packer: Packer, array: NumpyArray) -> None:
+-            packer.pack(array.to_list())
++            packer.pack(array.tolist())
+ 
+-        def unpack_numpy_array(dtype: str, unpacker: Unpacker) -> NumpyArray:
++        def unpack_numpy_array(dtype: type[numpy.number], unpacker: Unpacker) -> NumpyArray:
+             length = unpacker.read_array_header()
+             return numpy.array([unpacker.unpack() for _ in range(length)], dtype=dtype)
+ 
+@@ -152,7 +152,7 @@ class MessagePack:
+                         continue
+                     if value_typename in SPECIAL_NESTED_BASIC_TYPES:
+                         packers.append(pack_numpy_array)
+-                        dtype = SPECIAL_NESTED_BASIC_TYPES[value_typename]['dtype']
++                        dtype = eval(SPECIAL_NESTED_BASIC_TYPES[value_typename]['dtype'])
+                         unpackers.append(functools.partial(unpack_numpy_array, dtype))
+                         continue
+                 append_for_sequence(value_type)
+-- 
+2.34.1
+

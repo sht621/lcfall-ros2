@@ -1,6 +1,6 @@
 # HailoRT配布物の事前配置は不要
 
-両Dockerfileは共通の`hailo-runtime-tools.sh`の`install-hailort()`から、Hailo公式配布先の4.23.0
+Piの共通依存スクリプト `10-edge-deps.sh` は、Hailo公式配布先の4.23.0
 ARM64 runtime debとCPython 3.12 ARM64 wheelをHTTPSで自動取得します。
 このディレクトリはビルド入力としてCOPYせず、旧HAILORT_DEB/HAILORT_WHEELも不要です。
 debは一時展開し、ユーザー空間ライブラリ・CLI等を配置します。maintainer scriptと

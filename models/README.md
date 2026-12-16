@@ -1,6 +1,6 @@
 # YOLOv8m-Poseの自動配置とmanifestの確認状況
 
-両Dockerfileは共通の`prepare-pose-model()`から、Hailo-8用Model Zoo
+Piの共通依存スクリプト `10-edge-deps.sh` は、Hailo-8用Model Zoo
 v2.18.0の[公式HEF](https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.18.0/hailo8/yolov8m_pose.hef)を
 ビルド中にHTTPSで取得し、`/models/yolov8m_pose.hef`へ配置します。
 取得失敗・空ファイル・固定SHA256不一致ではビルドを停止し、別版やミラーへ切り替えません。
