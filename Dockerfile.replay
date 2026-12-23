@@ -1,0 +1,2 @@
+FROM edgerm-ros2-fall_detection_edge:deps-20261214
+RUN pip install --break-system-packages --no-cache-dir 'numpy<2' onnxruntime==1.20.1

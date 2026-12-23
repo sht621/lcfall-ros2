@@ -1,0 +1,36 @@
+services:
+  edge:
+    image: ${EDGE_IMAGE:-edgerm-ros2-fall_detection_edge:deps-20261214}
+    runtime: runc
+    cpus: 6
+    shm_size: 512m
+    environment:
+      ROS_DOMAIN_ID: 81
+      FASTRTPS_DEFAULT_PROFILES_FILE: /fastdds.xml
+      NVIDIA_VISIBLE_DEVICES: void
+      OPENBLAS_NUM_THREADS: 1
+    volumes:
+      - ${HOME}/edgerm-ros2/src/ros2/rmw_edgerm/rmw_edgerm_py/rmw_edgerm/middleware.py:/opt/ros/jazzy/lib/python3.12/site-packages/rmw_edgerm/middleware.py:ro
+      - ./src/fall_detection_edge/fall_detection_edge:/opt/ros/jazzy/lib/python3.12/site-packages/fall_detection_edge:ro
+      - ./src/fall_detection_edge/launch:/opt/ros/jazzy/share/fall_detection_edge/launch:ro
+      - ./src/fall_detection_edge/config/fastdds.xml:/fastdds.xml:ro
+      - ./tools:/tools:ro
+      - ${REPLAY_DIR:?}:/replay:ro
+    command: ros2 launch fall_detection_edge edge.launch.py params_file:=/replay/${EDGE_PARAMS:-edge.yaml} start_drivers:=false start_pose:=${START_POSE:-false}
+  server:
+    image: edgerm-ros2-fall_detection_server:deps-20261214
+    gpus: all
+    shm_size: 512m
+    environment:
+      ROS_DOMAIN_ID: 82
+      OMP_NUM_THREADS: 2
+    volumes:
+      - ${HOME}/edgerm-ros2/src/ros2/rmw_edgerm/rmw_edgerm_py/rmw_edgerm/middleware.py:/opt/ros/jazzy/lib/python3.12/site-packages/rmw_edgerm/middleware.py:ro
+      - ./src/fall_detection_server/fall_detection_server:/opt/ros/jazzy/lib/python3.12/site-packages/fall_detection_server:ro
+      - ./data:/data:ro
+      - ${REPLAY_DIR:?}:/replay:ro
+    command: ros2 launch fall_detection_server server.launch.py params_file:=/replay/server.yaml
+networks:
+  default:
+    external: true
+    name: ryzen1221_edgerm-network

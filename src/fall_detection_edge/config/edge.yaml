@@ -29,7 +29,8 @@ frame_publisher_node:
     synchronized_frame_best_effort: false
     use_edgerm: false
     edgerm_url: ''
-    edgerm_runtime_name: ''
+    edgerm_frame_runtime_name: fall_detection_frame
+    edgerm_result_runtime_name: fall_detection_result
     pairs_buffer_size: 10
     poses_buffer_size: 10
     points_buffer_size: 10

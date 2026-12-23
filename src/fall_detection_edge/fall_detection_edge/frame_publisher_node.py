@@ -27,20 +27,24 @@ class FramePublisherNode(Node):
                        else ReliabilityPolicy.RELIABLE)
         use_edgerm = parameter(self, 'use_edgerm', False)
         url = parameter(self, 'edgerm_url', '').strip()
-        runtime = parameter(self, 'edgerm_runtime_name', '').strip()
-        topic_options = {}
+        frame_runtime = parameter(self, 'edgerm_frame_runtime_name', '').strip()
+        result_runtime = parameter(self, 'edgerm_result_runtime_name', '').strip()
+        frame_options = {}
+        result_options = {}
         if use_edgerm:
-            if not url or not runtime:
-                raise ValueError('EdgeRM requires edgerm_url and edgerm_runtime_name')
+            if not url or not frame_runtime or not result_runtime or frame_runtime == result_runtime:
+                raise ValueError('EdgeRM requires edgerm_url and distinct edgerm_frame_runtime_name '
+                                 'and edgerm_result_runtime_name')
             from rmw_edgerm.middleware import Middleware
-            topic_options['middleware'] = Middleware(url, runtime)
+            frame_options['middleware'] = Middleware(url, frame_runtime)
+            result_options['middleware'] = Middleware(url, result_runtime)
         self.publisher = self.create_publisher(
             SynchronizedFrame, '/synchronized_frame', internal_qos(reliability),
-            **topic_options,
+            **frame_options,
         )
         self.result_subscription = self.create_subscription(
             FallDetectionResult, '/fall_detection/result', self.show_result, internal_qos(),
-            **topic_options,
+            **result_options,
         )
         self.collector = Collector(limits, timeout, self.publish,
                                    lambda key, msg: self.console.show(key, msg, True), history)

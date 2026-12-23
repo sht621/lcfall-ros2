@@ -233,13 +233,14 @@ Pi起動の`start_drivers`と`start_hailo_pose`の既定値はともに`true`で
 
 ### EdgeRM Topicの起動
 
-`edge.yaml` と `server.yaml` をコピーし、前者は `frame_publisher_node.ros__parameters`、後者は `/**.ros__parameters` に以下を設定します。URLは各コンテナから到達可能なものを使い、runtime名を両側で合わせます。
+`edge.yaml` と `server.yaml` をコピーし、前者は `frame_publisher_node.ros__parameters`、後者は `/**.ros__parameters` に以下を設定します。URLは各コンテナから到達可能なものを使います。
 
 ```yaml
     use_edgerm: true
     edgerm_url: 'http://192.0.2.10:8332/api/v0.5'
-    edgerm_runtime_name: 'fall_detection_frame_runtime'
 ```
+
+runtime名はTopicごとに分け、送受信で一致させます。Edgeの `edgerm_frame_runtime_name` とGPUの `preprocess_node.edgerm_runtime_name` は `fall_detection_frame`、Edgeの `edgerm_result_runtime_name` とGPUの `inference_node.edgerm_runtime_name` は `fall_detection_result` です。旧設定を使う場合は、両側のYAMLを更新してください。
 
 提供元で構築したイメージタグを指定して、各ホストの本リポジトリから起動します。
 

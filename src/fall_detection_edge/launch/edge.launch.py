@@ -66,7 +66,7 @@ def make_nodes(context):
                 '--frame-id', mount['parent_frame'], '--child-frame-id', mount['child_frame'],
             ]))
     names = ['frame_publisher_node', 'lidar_preprocess_node']
-    if enabled(context, 'start_hailo_pose'):
+    if enabled(context, 'start_pose'):
         names.append('pose_estimation_node')
     names.append('sync_node')
     nodes += [Node(package='fall_detection_edge', executable=name, name=name,
@@ -89,6 +89,7 @@ def generate_launch_description():
         DeclareLaunchArgument('start_drivers', default_value='true'),
         DeclareLaunchArgument('start_hailo_pose', default_value='true',
                               description='Start the Hailo pose estimator. Disable for external /pose_frame input.'),
+        DeclareLaunchArgument('start_pose', default_value=LaunchConfiguration('start_hailo_pose')),
         DeclareLaunchArgument('publish_mount_tf', default_value='true'),
         OpaqueFunction(function=make_nodes),
     ])

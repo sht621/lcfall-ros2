@@ -4,12 +4,13 @@
     image_height: 480
     use_edgerm: false
     edgerm_url: ''
-    edgerm_runtime_name: ''
 preprocess_node:
   ros__parameters:
+    edgerm_runtime_name: fall_detection_frame
     synchronized_frame_best_effort: false
 inference_node:
   ros__parameters:
+    edgerm_runtime_name: fall_detection_result
     inference_stride: 10
     device: cuda:0
     fall_decision_threshold: 0.5
